@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { body, route } from "@/lib/api";
-import { draftFromUrl } from "@/server/google-draft";
+import { draftFromUrl } from "@/server/geo-draft";
 import { findDuplicates } from "@/server/places";
 
 // Returns a draft (not saved) plus any duplicate candidates so the UI can confirm/merge.

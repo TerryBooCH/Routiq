@@ -21,13 +21,13 @@ Last verified run (local, production build, real PostgreSQL 16 + PostGIS 3.4):
 | 2 | Authentication | ✅ | register/login/logout, bcrypt, signed HttpOnly cookie, rate limits, CSRF origin check, isolation between users (API tests) |
 | 3 | Database migrations | ✅ | `prisma migrate deploy` from empty DB incl. PostGIS SQL |
 | 4 | Place management | ✅ | manual, Google search, URL paste, coordinates, import, edit, delete, notes, photos, tags, categories, collections, statuses, duplicate detect + merge |
-| 5 | Google Maps integration implemented | 🔑 | Places (New) text/nearby/details/autocomplete/photo, Routes + Route Matrix, Geocoding, Maps JS with clustering — code complete, error/quota/retry handling present. **Never run against live Google APIs.** Maps JS loader and request shapes follow Google's docs; field masks/response mapping are untested against real responses. |
-| 6 | Nearby discovery with credentials | 🔑 | Ranking, filters, caching, list/map sync tested with the pieces that don't need Google (ranking unit tests, graceful degradation test, UI e2e of the error state). Live results unverified. |
+| 5 | Maps / places integration | 🟡 | Replaced Google with free OpenStreetMap services (Nominatim, Overpass, OSRM, Leaflet+OSM tiles) — **no keys, no cost**. Parsing, request shapes, throttling, caching, fallbacks and the kill switch are unit-tested against canned responses; **the live public servers have not been called from tests** (deliberately, to avoid hammering shared servers). |
+| 6 | Nearby discovery | 🟡 | One Overpass query per search; no ratings/prices/photos exist in OSM so none are shown. Live results verified only by running the deployed app. |
 | 7 | Collections and tagging | ✅ | |
 | 8 | Personal map | 🟡 | Filters, selection panel, country profile drawer and trip routes work with the schematic fallback map (e2e + screenshots). The Google-rendered map itself (markers, clustering, polylines) is unverified. |
 | 9 | Trip management | ✅ | create/edit/archive/delete, status auto-derivation, day resizing, cover image, bookings |
 | 10 | Itinerary building | ✅ | timeline, keyboard + pointer drag-and-drop reorder, add/remove, durations, pinned arrival times, meal/free blocks, modes, notes, booking info, priority, move between days (API only) |
-| 11 | Routing with credentials | 🔑 | Without a key legs are **labelled "estimate"** (haversine × detour factor ÷ mode speed). Google route/matrix code untested live. Transit/cycling depend on Google coverage; failure falls back to a labelled estimate. |
+| 11 | Routing | 🟡 | OSRM walk/cycle/drive + matrix; **public transport unsupported** → labelled estimate. Live OSRM not called from tests. |
 | 12 | Schedule validation | ✅ | overlap, insufficient transfer, closed/outside hours (timezone-aware), excessive travel, missing booking, long day, past midnight, gaps, unknown hours; severities; acknowledge/override |
 | 13 | AI integration with a configured provider | 🔑 | OpenAI/Anthropic/Gemini/Ollama adapters tested for request/response shape with stubbed `fetch` only. **No live model call has been made.** Agent behaviour with real models (tool-use quality, JSON compliance) is unverified. |
 | 14 | AI accesses personal data securely | ✅ | tools are scoped by session user id (tested), arguments schema-validated, writes require explicit user confirmation, confirmations can't be replayed or cross users |
@@ -71,16 +71,14 @@ Last verified run (local, production build, real PostgreSQL 16 + PostGIS 3.4):
 * **Preparation** ✅ flights, stays, transport, reservations, packing/to-do/documents/emergency checklists, templates.
 * **Sample data** ✅ SG/JP/AU/IN places, collections, 3 trips, itinerary, visits, expenses, journal; flagged `DEMO`, excluded from stats/map by default, one-click removal (tested). Sample places deliberately carry **no ratings/review counts** and illustrative opening hours (noted in each place).
 
-## Google spending guard (added later)
+## Free-services policy (replaced the Google integration)
 
 | Item | Status |
 |---|---|
-| Ledger with daily + monthly limits per API, atomic under concurrency, blocked-call counter | ✅ unit + API tested (stubbed fetch, no real Google calls) |
-| Limits clamped server-side to 90% of Google's published free tier; master "pause" switch | ✅ |
-| Blocked calls never reach `fetch` (verified by test) | ✅ |
-| Page loads never call Google; suggestions/road lines/refine are on request; search on Enter; photos off; minimal field masks | ✅ |
-| Google's free-tier numbers and field-mask→SKU mapping | 🟡 taken from Google's pricing/SKU pages at the time of writing; Google may change them, and basic-vs-traffic/transit Routes tiers were not stated, so Routes limits assume the worst case |
-| Hard stop inside Google | ⛔ not something Routiq can do — you must set quotas in Cloud Console (README) |
+| No paid APIs or billing anywhere (Google Maps Platform fully removed, tables dropped) | ✅ |
+| Throttle (≥1 s/service), 30-min cache, User-Agent, explicit-search-only, kill switch `GEO_DISABLED` | ✅ unit-tested |
+| OSM data gaps: no ratings, reviews, prices, photos; hours only when mapped and simple | ✅ shown as unavailable, never invented |
+| Public servers have no SLA and may rate-limit shared hosting IPs (e.g. Render) | ⚠ expect occasional "busy" messages; self-host for reliability |
 
 ## Known limitations / gaps (please read)
 
@@ -101,7 +99,7 @@ Last verified run (local, production build, real PostgreSQL 16 + PostGIS 3.4):
 
 ## Missing credentials / to-do for you
 
-- [ ] `GOOGLE_MAPS_BROWSER_KEY`, `GOOGLE_MAPS_SERVER_KEY` (+ enable the four APIs)
+- [ ] (optional) `NOMINATIM_EMAIL` — a contact address for the OpenStreetMap User-Agent
 - [ ] `AI_PROVIDER` and the matching key (or a local Ollama with a tool-capable model)
 - [ ] Strong `POSTGRES_PASSWORD`, `AUTH_SECRET`, `AI_SERVICE_TOKEN`
 - [ ] A domain for `SITE_ADDRESS` if exposing remotely

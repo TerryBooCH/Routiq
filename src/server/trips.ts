@@ -3,7 +3,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { HttpError } from "@/lib/api";
 import { COUNTRY_TZ_FALLBACK, estimateTravel, type Mode } from "@/lib/geo";
-import { computeRoute, GoogleError, googleConfigured } from "@/lib/google";
+import { computeRoute, GeoError, geoEnabled } from "@/lib/osm";
 import { addDays, dateOnly, daysBetweenInclusive, localParts, localToUtc, parseHM } from "@/lib/time";
 import { computeSchedule, summarise, validateDay, type DayCtx, type Issue, type SchedStop, type Scheduled } from "@/lib/schedule";
 import { upsertCountryCity } from "./taxonomy";
@@ -94,13 +94,13 @@ export async function dayCtx(userId: string, tripMode: "MAX_COVERAGE" | "BALANCE
 
 /** Fetch (or estimate) the leg between two places. Never throws: falls back to a labelled estimate. */
 export async function legFor(from: { lat: number; lng: number }, to: { lat: number; lng: number }, mode: Mode, departAt?: Date, offline = false) {
-  if (googleConfigured() && !offline) {
+  if (geoEnabled() && !offline) {
     try {
       const r = await computeRoute(from, to, mode, departAt);
-      return { minutes: Math.max(1, Math.round(r.seconds / 60)), meters: r.meters, source: "google-routes" as const, note: undefined as string | undefined };
+      return { minutes: Math.max(1, Math.round(r.seconds / 60)), meters: r.meters, source: "osm-routing" as const, note: undefined as string | undefined };
     } catch (e) {
       const e2 = estimateTravel(from, to, mode);
-      return { minutes: e2.minutes, meters: e2.meters, source: e2.source, note: e instanceof GoogleError ? e.message : "Routing failed" };
+      return { minutes: e2.minutes, meters: e2.meters, source: e2.source, note: e instanceof GeoError ? e.message : "Routing failed" };
     }
   }
   const e2 = estimateTravel(from, to, mode);

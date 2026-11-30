@@ -9,14 +9,6 @@ import { Button, Dialog } from "./ui";
 import { api, cn } from "@/lib/client/api";
 import { AddPlaceDialog } from "./place/add-place";
 
-function UsageChip() {
-  const q = useQuery({ queryKey: ["g-usage"], queryFn: () => api<any>("/api/google/usage"), staleTime: 30_000, refetchInterval: 120_000 });
-  if (!q.data?.configured) return null;
-  const pct = Math.max(0, ...q.data.buckets.map((b: any) => b.pct));
-  const tone = !q.data.enabled ? "bg-surface2 text-muted" : pct >= 100 ? "bg-bad/15 text-bad" : pct >= 70 ? "bg-warn/15 text-warn" : "bg-good/15 text-good";
-  return <Link href="/settings#google" className={cn("hidden h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium sm:inline-flex", tone)} title="Google API usage vs your Routiq limits"><span className="size-1.5 rounded-full bg-current" />{q.data.enabled ? `Google ${pct}%` : "Google paused"}</Link>;
-}
-
 const NAV = [
   { href: "/", label: "Explore", icon: Compass },
   { href: "/places", label: "My Places", icon: MapPin },
@@ -83,7 +75,6 @@ export function Shell({ user, children }: { user: { name: string; email: string 
         <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-line bg-bg/85 px-4 backdrop-blur md:h-16 md:px-8">
           <Link href="/" className="flex items-center gap-2 font-display text-xl md:hidden"><Compass className="size-5 text-accent" />Routiq</Link>
           <div className="ml-auto flex items-center gap-1.5">
-            <UsageChip />
             <Button variant="primary" size="sm" onClick={() => setAddOpen(true)} aria-label="Add place"><Plus className="size-4" /><span className="hidden sm:inline">Add place</span></Button>
             <Button variant="ghost" size="icon" onClick={() => setPalette(true)} aria-label="Search" className="md:hidden"><Search className="size-[18px]" /></Button>
             <Button variant="ghost" size="icon" onClick={toggle} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>{theme === "dark" ? <Sun className="size-[18px]" /> : <Moon className="size-[18px]" />}</Button>

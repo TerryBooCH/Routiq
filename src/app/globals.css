@@ -41,3 +41,13 @@ button, a, [role="tab"], [role="button"] { -webkit-tap-highlight-color: transpar
 .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
 dialog::backdrop { background: rgb(8 14 20 / .55); backdrop-filter: blur(2px); }
 dialog[open] { animation: rise .2s ease-out both; }
+
+/* ---- Leaflet / OpenStreetMap map ---- */
+.routiq-map { z-index: 0; font-family: var(--font-sans); }
+.routiq-pin { display: grid; place-items: center; border-radius: 9999px; background: var(--pin, #e8590c); color: #fff; border: 3px solid #fff; box-shadow: 0 2px 8px rgb(0 0 0 / .35); font-size: 12px; font-weight: 700; transition: transform .15s; }
+.routiq-pin.is-selected { transform: scale(1.1); outline: 3px solid color-mix(in srgb, var(--pin) 40%, transparent); }
+.routiq-pin.is-origin { background: #0f172a; }
+.routiq-pin:empty, .routiq-pin span:empty { display: block; }
+[data-theme="dark"] .routiq-map .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.9) contrast(.9); }
+[data-theme="dark"] .leaflet-container { background: #0a0f16; }
+.leaflet-control-attribution { font-size: 10px !important; }

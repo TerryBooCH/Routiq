@@ -1,4 +1,4 @@
-/** Decodes a Google encoded polyline into lat/lng points. */
+/** Decodes an encoded polyline (precision 5, as returned by OSRM) into lat/lng points. */
 export function decodePolyline(str: string): { lat: number; lng: number }[] {
   let index = 0, lat = 0, lng = 0; const out: { lat: number; lng: number }[] = [];
   while (index < str.length) {

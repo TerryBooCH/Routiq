@@ -1,0 +1,2 @@
+DROP TABLE IF EXISTS "GoogleUsage";
+DROP TABLE IF EXISTS "AppSetting";

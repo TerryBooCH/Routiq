@@ -129,9 +129,9 @@ test("journal, map, settings, assistant degrade gracefully; data persists on rel
   await page.getByRole("dialog").getByRole("button", { name: "Save entry" }).click();
   await expect(page.getByText("Temple morning")).toBeVisible(); await page.getByLabel("Search journal").fill("incense"); await expect(page.getByText("Temple morning")).toBeVisible();
   await page.getByLabel("Search journal").fill("zzzz"); await expect(page.getByText("No matches")).toBeVisible();
-  await page.goto("/map"); await page.waitForLoadState("networkidle"); await expect(page.getByRole("heading", { name: "My Map" })).toBeVisible(); await expect(page.getByText(/Google Maps is not configured|Interactive map/)).toBeVisible();
+  await page.goto("/map"); await page.waitForLoadState("networkidle"); await expect(page.getByRole("heading", { name: "My Map" })).toBeVisible(); await expect(page.getByText(/Online map tiles are switched off|Interactive map/)).toBeVisible();
   await page.goto("/assistant"); await page.waitForLoadState("networkidle"); await expect(page.getByText("No AI provider configured")).toBeVisible();
-  await page.goto("/"); await page.waitForLoadState("networkidle"); await expect(page.getByText(/Google results unavailable|Showing the default location/).first()).toBeVisible();
+  await page.goto("/"); await page.waitForLoadState("networkidle"); await expect(page.getByText(/Nearby places unavailable|Showing the default location/).first()).toBeVisible();
   await page.reload(); await page.goto("/places"); await page.waitForLoadState("networkidle"); await expect(page.getByRole("heading", { name: "Senso-ji" })).toBeVisible();
 });
 

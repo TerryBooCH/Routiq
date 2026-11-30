@@ -24,7 +24,7 @@ export async function computeStats(userId: string, includeDemo: boolean) {
     + ongoing.reduce((s, t) => s + Math.max(0, Math.min(daysBetweenInclusive(dateOnly(t.startDate), today), daysBetweenInclusive(dateOnly(t.startDate), dateOnly(t.endDate)))), 0);
 
   // Only real, provider-measured routing legs count towards distance (never estimates).
-  const legs = done.flatMap((t) => t.days.flatMap((d) => d.stops)).filter((s) => s.travelSource === "google-routes" && s.travelMetersFromPrev);
+  const legs = done.flatMap((t) => t.days.flatMap((d) => d.stops)).filter((s) => s.travelSource === "osm-routing" && s.travelMetersFromPrev);
   const distanceKm = legs.length ? Math.round(legs.reduce((s, l) => s + (l.travelMetersFromPrev ?? 0), 0) / 100) / 10 : null;
 
   const countries = new Set<string>();
@@ -41,7 +41,7 @@ export async function computeStats(userId: string, includeDemo: boolean) {
     citiesVisited: cities.size, placesVisited: vp.length, totalVisits: visits.length,
     totalTrips: trips.length, completedTrips: done.length, totalTravelDays: travelDays,
     totalDistanceKm: distanceKm,
-    distanceNote: distanceKm == null ? "No provider-measured route distances recorded yet — distance is not estimated." : "Sum of Google-routed legs inside completed trips (excludes flights).",
+    distanceNote: distanceKm == null ? "No provider-measured route distances recorded yet — distance is not estimated." : "Sum of road-routed legs inside completed trips (excludes flights).",
     mostVisitedCountries: countBy(visits, (v) => v.place.country?.name).slice(0, 8),
     mostVisitedCities: countBy(visits, (v) => v.place.city?.name).slice(0, 8),
     mostVisitedCategories: countBy(visits, (v) => v.place.category?.name).slice(0, 8),

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { body, route } from "@/lib/api";
 import { addStop, buildDayView } from "@/server/trips";
-import { modeEnum } from "@/server/google-routes";
+import { modeEnum } from "@/server/geo-routes";
 
 export const POST = route<{ id: string; dayId: string }>(async ({ req, user, params }) => {
   const i = await body(req, z.object({

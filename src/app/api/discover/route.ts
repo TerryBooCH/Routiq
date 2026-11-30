@@ -6,7 +6,7 @@ const qs = z.object({
   lat: z.coerce.number().min(-90).max(90), lng: z.coerce.number().min(-180).max(180),
   radiusKm: z.coerce.number().min(0.1).max(50).default(5), categories: z.string().default(""), q: z.string().max(200).optional(),
   minRating: z.coerce.number().min(0).max(5).optional(), minReviews: z.coerce.number().int().min(0).optional(), maxPrice: z.coerce.number().int().min(0).max(4).optional(),
-  openNow: z.enum(["1", "true"]).optional(), preset: z.enum(["hidden_gems", "cheap_eats", "popular"]).optional(), tag: z.string().optional(),
+  openNow: z.enum(["1", "true"]).optional(), preset: z.enum(["cheap_eats", "popular"]).optional(), tag: z.string().optional(),
   favourites: z.enum(["1", "true"]).optional(), visited: z.enum(["yes", "no"]).optional(), sort: z.enum(["score", "distance", "rating", "reviews"]).optional(),
   limit: z.coerce.number().int().min(1).max(60).optional(), saved: z.enum(["1", "true"]).optional(),
 });

@@ -8,21 +8,21 @@ import { TagInput, type Draft } from "./shared";
 export type CardPlace = {
   key: string; name: string; category?: string | null; rating?: number | null; reviewCount?: number | null; priceLevel?: number | null; distanceM?: number | null;
   openNow?: boolean | null; summary?: string | null; photoUrl?: string | null; score?: number; factors?: any[]; lat: number; lng: number; googlePlaceId?: string | null;
-  address?: string | null; types?: string[]; saved?: { id: string; statuses: string[]; tags?: string[]; personalRating?: number | null } | null; tags?: string[]; source: "google" | "saved";
-  primaryType?: string | null;
+  address?: string | null; types?: string[]; saved?: { id: string; statuses: string[]; tags?: string[]; personalRating?: number | null } | null; tags?: string[]; source: "osm" | "saved";
+  primaryType?: string | null; notable?: boolean; cuisine?: string | null;
 };
 
-/** Saves a card's place (fetching full Google details when it has a Place ID) and returns the saved place id. Handles duplicates. */
+/** Saves a card's place (fetching full OpenStreetMap details when it has a place id) and returns the saved place id. Handles duplicates. */
 export async function ensureSaved(card: CardPlace, statuses: string[] = ["WANT_TO_VISIT"]): Promise<{ id: string; created: boolean }> {
   if (card.saved?.id) return { id: card.saved.id, created: false };
   let draft: Draft = { name: card.name, lat: card.lat, lng: card.lng, address: card.address, googlePlaceId: card.googlePlaceId, gRating: card.rating, gReviewCount: card.reviewCount, gPriceLevel: card.priceLevel, gTypes: card.types };
-  if (card.googlePlaceId) { try { draft = (await api(`/api/google/details/${card.googlePlaceId}`)).draft; } catch { /* use snapshot */ } }
+  if (card.googlePlaceId) { try { draft = (await api(`/api/geo/details?id=${encodeURIComponent(card.googlePlaceId)}`)).draft; } catch { /* use snapshot */ } }
   try {
     const r = await api("/api/places", { body: { ...draft, statuses } });
     return { id: r.place.id, created: true };
   } catch (e) {
     if (e instanceof ApiError && e.status === 409) {
-      const same = e.body.duplicates.find((d: any) => d.reasons.includes("Same Google Place ID")) ?? e.body.duplicates[0];
+      const same = e.body.duplicates.find((d: any) => d.reasons.includes("Same map place ID")) ?? e.body.duplicates[0];
       if (same) return { id: same.id, created: false };
     }
     throw e;

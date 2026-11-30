@@ -1,4 +1,4 @@
-// Google Places API (New) regularOpeningHours.periods format; day: 0=Sunday.
+// Opening-hours periods (same shape as Google's regularOpeningHours.periods; parsed from OSM opening_hours); day: 0=Sunday.
 export type Period = {
   open: { day: number; hour: number; minute?: number };
   close?: { day: number; hour: number; minute?: number };

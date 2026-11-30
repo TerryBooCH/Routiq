@@ -7,9 +7,6 @@ export const env = {
     }
     return s;
   },
-  get googleServerKey() { return process.env.GOOGLE_MAPS_SERVER_KEY || ""; },
-  get googleBrowserKey() { return process.env.GOOGLE_MAPS_BROWSER_KEY || ""; },
-  get mapId() { return process.env.GOOGLE_MAPS_MAP_ID || ""; },
   get registrationDisabled() { return process.env.REGISTRATION_DISABLED === "true"; },
   get aiServiceUrl() { return process.env.AI_SERVICE_URL || ""; },
   get aiServiceToken() { return process.env.AI_SERVICE_TOKEN || ""; },

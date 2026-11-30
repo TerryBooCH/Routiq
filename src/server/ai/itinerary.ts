@@ -5,7 +5,7 @@ import { haversineMeters } from "@/lib/geo";
 import { addDays, parseHM } from "@/lib/time";
 import { computeSchedule, summarise, validateDay, type SchedStop, type DayCtx, type Issue } from "@/lib/schedule";
 import { optimiseDay } from "@/lib/optimise";
-import { geocode, googleConfigured, GoogleError } from "@/lib/google";
+import { geocode, geoEnabled, GeoError } from "@/lib/osm";
 import { discover } from "../discover";
 import { createPlace, type PlaceInput } from "../places";
 import { addStop, createTrip } from "../trips";
@@ -24,7 +24,7 @@ export const intentSchema = z.object({
 export type Intent = z.infer<typeof intentSchema>;
 
 export type Candidate = {
-  key: string; source: "saved" | "google"; city: string; name: string; lat: number; lng: number; rating?: number | null; reviewCount?: number | null; score: number;
+  key: string; source: "saved" | "osm"; city: string; name: string; lat: number; lng: number; rating?: number | null; reviewCount?: number | null; score: number;
   category: string; visitMinutes: number; priority: number; hours?: unknown; savedPlaceId?: string; input?: PlaceInput; visited?: boolean;
 };
 
@@ -46,8 +46,8 @@ export async function gatherCandidates(userId: string, intent: Intent): Promise<
   const notes: string[] = []; const out: Candidate[] = [];
   for (const city of intent.cities) {
     let center: { lat: number; lng: number } | null = null; let cc: string | undefined;
-    if (googleConfigured()) {
-      try { const g = await geocode(`${city.name}${intent.country ? ", " + intent.country : ""}`); if (g) { center = g; cc = g.countryCode; } } catch (e) { notes.push(`Could not geocode ${city.name}: ${e instanceof GoogleError ? e.message : "lookup failed"}`); }
+    if (geoEnabled()) {
+      try { const g = await geocode(`${city.name}${intent.country ? ", " + intent.country : ""}`); if (g) { center = g; cc = g.countryCode; } } catch (e) { notes.push(`Could not geocode ${city.name}: ${e instanceof GeoError ? e.message : "lookup failed"}`); }
     }
     // user's saved places in that city (name match) or near the geocoded centre
     const saved = await db.place.findMany({ where: { userId, NOT: { statuses: { has: "REJECTED" } }, OR: [{ city: { name: { equals: city.name, mode: "insensitive" } } }, { address: { contains: city.name, mode: "insensitive" } }] }, include: { category: true }, take: 60 });
@@ -57,12 +57,12 @@ export async function gatherCandidates(userId: string, intent: Intent): Promise<
       if (r.error) notes.push(`${city.name}: ${r.error.message}`);
       for (const i of r.items) {
         if (out.some((c) => c.source === "saved" && c.savedPlaceId === i.saved?.id)) continue;
-        out.push({ key: `g:${i.googlePlaceId}`, source: "google", city: city.name, name: i.name, lat: i.lat, lng: i.lng, rating: i.rating, reviewCount: i.reviewCount, score: i.score, category: i.primaryType ?? i.types[0] ?? "place", visitMinutes: estimateVisitMin(i.types), priority: i.score >= 70 ? 5 : i.score >= 55 ? 4 : 3, hours: undefined,
+        out.push({ key: `g:${i.googlePlaceId}`, source: "osm", city: city.name, name: i.name, lat: i.lat, lng: i.lng, rating: i.rating, reviewCount: i.reviewCount, score: i.score, category: i.primaryType ?? i.types[0] ?? "place", visitMinutes: estimateVisitMin(i.types), priority: i.score >= 70 ? 5 : i.score >= 55 ? 4 : 3, hours: undefined,
           input: { name: i.name, lat: i.lat, lng: i.lng, address: i.address, googlePlaceId: i.googlePlaceId, gRating: i.rating, gReviewCount: i.reviewCount, gPriceLevel: i.priceLevel, gTypes: i.types, countryCode: cc ?? null, city: city.name, origin: "GOOGLE" } });
       }
     }
   }
-  if (!googleConfigured()) notes.push("Google Places is not configured, so only your saved places were considered.");
+  if (!geoEnabled()) notes.push("Online place lookup is switched off, so only your saved places were considered.");
   return { candidates: out, notes };
 }
 
@@ -139,7 +139,7 @@ export function buildProposal(intent: Intent, cands: Candidate[], plan: { city: 
       issues, summary: summarise(sched),
     });
   });
-  notes.push("Travel times are straight-line estimates until you accept the plan; real Google Routes times are fetched when the trip is created (if configured). Visit durations are estimates.");
+  notes.push("Travel times are straight-line estimates until you accept the plan; use 'Refine travel times' in the trip for real road routes (walk/cycle/drive). Visit durations are estimates.");
   const cc = cands.find((c) => c.input?.countryCode)?.input?.countryCode ?? null;
   return { name: intent.tripName, startDate: start, endDate: addDays(start, Math.max(plan.length, 1) - 1), mode: intent.mode, countryCode: cc, budget: intent.budget, currency: intent.currency, days, candidates: cands.filter((c) => plan.some((p) => p.keys.includes(c.key))), notes, usedLlmSelection: usedLlm };
 }
@@ -147,7 +147,7 @@ export function buildProposal(intent: Intent, cands: Candidate[], plan: { city: 
 export async function generateProposal(userId: string, prompt: string): Promise<Proposal> {
   const intent = await parseIntent(prompt);
   const { candidates, notes } = await gatherCandidates(userId, intent);
-  if (!candidates.length) throw new HttpError(422, "No candidate places found. Configure Google Places or save some places in those cities first.", { notes });
+  if (!candidates.length) throw new HttpError(422, "No candidate places found. Save some places in those cities first.", { notes });
   const pref = await db.travelPreference.findUnique({ where: { userId } });
   const llmPlan = await chooseWithLlm(intent, candidates);
   let plan = llmPlan?.days.length === intent.days && llmPlan.days.some((d) => d.keys.length) ? llmPlan.days : null;

@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { body, HttpError, route } from "@/lib/api";
 import { buildDayView, refreshDay } from "@/server/trips";
 import { localToUtc, dateOnly } from "@/lib/time";
-import { modeEnum } from "@/server/google-routes";
+import { modeEnum } from "@/server/geo-routes";
 
 async function own(userId: string, id: string) {
   const s = await db.itineraryStop.findFirst({ where: { id, day: { trip: { userId } } }, include: { day: { include: { trip: true } } } });

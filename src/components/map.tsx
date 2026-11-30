@@ -1,11 +1,10 @@
 "use client";
-import { MarkerClusterer } from "@googlemaps/markerclusterer";
-import { importLibrary, setOptions } from "@googlemaps/js-api-loader";
+import "leaflet/dist/leaflet.css";
+import "leaflet.markercluster/dist/MarkerCluster.Default.css";
 import { useQuery } from "@tanstack/react-query";
 import { MapPinOff } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useTheme } from "./providers";
-import { ApiError, api, cn } from "@/lib/client/api";
+import { api, cn } from "@/lib/client/api";
 
 export type MapMarker = { id: string; lat: number; lng: number; color?: string; label?: string; title?: string; origin?: boolean };
 export type MapPath = { points: { lat: number; lng: number }[]; color?: string; dashed?: boolean };
@@ -15,112 +14,109 @@ type Props = {
   onViewport?: (c: { lat: number; lng: number }) => void;
 };
 
-let configured = false;
-function useMapsConfig() {
-  return useQuery({ queryKey: ["config"], queryFn: () => api<{ mapsKey: string | null; mapId: string | null; googleServerConfigured: boolean; ai: { configured: boolean; provider: string | null } }>("/api/config"), staleTime: 5 * 60_000 });
-}
-export const useConfig = useMapsConfig;
-
-const DARK_STYLE: google.maps.MapTypeStyle[] = [
-  { elementType: "geometry", stylers: [{ color: "#1a2733" }] }, { elementType: "labels.text.fill", stylers: [{ color: "#93a0ac" }] }, { elementType: "labels.text.stroke", stylers: [{ color: "#121c25" }] },
-  { featureType: "water", elementType: "geometry", stylers: [{ color: "#0b131a" }] }, { featureType: "road", elementType: "geometry", stylers: [{ color: "#26384a" }] }, { featureType: "poi", stylers: [{ visibility: "off" }] },
-];
-
-function pin(color: string, label?: string, selected?: boolean) {
-  const s = selected ? 40 : 32;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s * 1.25}" viewBox="0 0 32 40"><path d="M16 1C8 1 2 7 2 15c0 10 14 24 14 24s14-14 14-24C30 7 24 1 16 1z" fill="${color}" stroke="#fff" stroke-width="2.5"/><circle cx="16" cy="15" r="${label ? 8.5 : 5}" fill="#fff"/>${label ? `<text x="16" y="19" text-anchor="middle" font-family="Inter,sans-serif" font-size="11" font-weight="700" fill="${color}">${label}</text>` : ""}</svg>`;
-  return { url: "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg), scaledSize: new google.maps.Size(s, s * 1.25), anchor: new google.maps.Point(s / 2, s * 1.25) };
+export function useConfig() {
+  return useQuery({ queryKey: ["config"], queryFn: () => api<{ geoEnabled: boolean; ai: { configured: boolean; provider: string | null } }>("/api/config"), staleTime: 5 * 60_000 });
 }
 
+/**
+ * Interactive map: Leaflet + OpenStreetMap tiles (free, no API key). When online lookups are switched off, or the tiles
+ * can't load, it falls back to a schematic marker view so every marker/selection feature keeps working.
+ */
 export function MapView(props: Props) {
-  const cfg = useMapsConfig();
+  const cfg = useConfig();
   const [failed, setFailed] = useState<string | null>(null);
   if (cfg.isLoading) return <div className={cn("skeleton min-h-64", props.className)} />;
-  if (!cfg.data?.mapsKey || failed) return <FallbackMap {...props} reason={failed ?? "Google Maps is not configured — set GOOGLE_MAPS_BROWSER_KEY to enable the interactive map."} />;
-  return <GMap {...props} apiKey={cfg.data.mapsKey} mapId={cfg.data.mapId} onFail={setFailed} />;
+  if (cfg.data && !cfg.data.geoEnabled) return <FallbackMap {...props} reason="Online map tiles are switched off on this server — showing a schematic view of your places." />;
+  if (failed) return <FallbackMap {...props} reason={failed} />;
+  return <LeafletMap {...props} onFail={setFailed} />;
 }
 
-function GMap({ markers, selectedId, onSelect, paths, center, zoom, fit = true, cluster = true, className, radiusM, onViewport, apiKey, mapId, onFail }: Props & { apiKey: string; mapId: string | null; onFail: (m: string) => void }) {
+function pinHtml(color: string, label?: string, selected?: boolean, origin?: boolean) {
+  const size = selected ? 38 : 30;
+  return `<div class="routiq-pin${selected ? " is-selected" : ""}${origin ? " is-origin" : ""}" style="--pin:${color};width:${size}px;height:${size}px"><span>${label ?? ""}</span></div>`;
+}
+
+function LeafletMap({ markers, selectedId, onSelect, paths, center, zoom, fit = true, cluster = true, className, radiusM, onViewport, onFail }: Props & { onFail: (m: string) => void }) {
   const el = useRef<HTMLDivElement>(null);
-  const map = useRef<google.maps.Map | null>(null);
-  const objs = useRef<{ markers: Map<string, google.maps.Marker>; clusterer?: MarkerClusterer; lines: google.maps.Polyline[]; circle?: google.maps.Circle }>({ markers: new Map(), lines: [] });
+  const L = useRef<typeof import("leaflet") | null>(null);
+  const map = useRef<import("leaflet").Map | null>(null);
+  const layers = useRef<{ markers: Map<string, import("leaflet").Marker>; group?: import("leaflet").LayerGroup; lines: import("leaflet").Polyline[]; circle?: import("leaflet").Circle }>({ markers: new Map(), lines: [] });
   const [ready, setReady] = useState(false);
-  const { theme } = useTheme();
   const cb = useRef({ onSelect, onViewport }); cb.current = { onSelect, onViewport };
 
   useEffect(() => {
     let dead = false;
     (async () => {
       try {
-        await api("/api/google/maps-load", { method: "POST", body: {} }); // counts the load; refused when the budget is used up
-        if (!configured) { setOptions({ key: apiKey, v: "weekly" }); configured = true; }
-        const { Map: GoogleMap } = (await importLibrary("maps")) as google.maps.MapsLibrary;
+        const leaflet = (await import("leaflet")).default;
+        await import("leaflet.markercluster");
         if (dead || !el.current) return;
-        map.current = new GoogleMap(el.current, { center: center ?? { lat: 20, lng: 0 }, zoom: zoom ?? 3, disableDefaultUI: true, zoomControl: true, gestureHandling: "greedy", clickableIcons: false, ...(mapId ? { mapId } : {}) });
-        map.current.addListener("idle", () => { const c = map.current!.getCenter(); if (c) cb.current.onViewport?.({ lat: c.lat(), lng: c.lng() }); });
-        setReady(true);
-      } catch (e) { onFail(e instanceof ApiError ? e.message : `Google Maps failed to load (${e instanceof Error ? e.message : "error"}). Check the browser key and its referrer restrictions.`); }
+        L.current = leaflet;
+        const m = leaflet.map(el.current, { center: center ? [center.lat, center.lng] : [20, 0], zoom: zoom ?? 3, zoomControl: true, attributionControl: true });
+        const tiles = leaflet.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors' });
+        let errors = 0; let loaded = 0;
+        tiles.on("tileload", () => { loaded++; });
+        tiles.on("tileerror", () => { errors++; if (errors >= 6 && loaded === 0) onFail("Map tiles couldn't be loaded (offline or blocked) — showing a schematic view instead."); });
+        tiles.addTo(m);
+        m.on("moveend", () => { const c = m.getCenter(); cb.current.onViewport?.({ lat: c.lat, lng: c.lng }); });
+        map.current = m; setReady(true);
+        setTimeout(() => m.invalidateSize(), 50);
+      } catch (e) { onFail(`The map couldn't start (${e instanceof Error ? e.message : "error"}) — showing a schematic view instead.`); }
     })();
-    (window as any).gm_authFailure = () => onFail("Google Maps rejected the browser API key. Check key restrictions and that Maps JavaScript API is enabled.");
-    return () => { dead = true; };
+    return () => { dead = true; map.current?.remove(); map.current = null; layers.current = { markers: new Map(), lines: [] }; setReady(false); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apiKey]);
+  }, []);
 
-  useEffect(() => { if (ready && !mapId) map.current?.setOptions({ styles: theme === "dark" ? DARK_STYLE : [] }); }, [theme, ready, mapId]);
-
-  // markers
   useEffect(() => {
-    if (!ready || !map.current) return;
-    const o = objs.current; const m = map.current;
-    o.clusterer?.clearMarkers(); o.markers.forEach((mk) => mk.setMap(null)); o.markers.clear();
+    if (!ready || !map.current || !L.current) return;
+    const lf = L.current; const m = map.current; const o = layers.current;
+    o.group?.remove(); o.markers.clear();
+    const group: import("leaflet").LayerGroup = cluster && markers.length > 25 ? (lf as any).markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 50 }) : lf.layerGroup();
     for (const k of markers) {
-      const mk = new google.maps.Marker({ position: k, title: k.title, icon: pin(k.origin ? "#0e1e2c" : k.color ?? "#d4502a", k.label, k.id === selectedId), zIndex: k.id === selectedId ? 999 : undefined, optimized: true });
-      mk.addListener("click", () => cb.current.onSelect?.(k.id));
-      o.markers.set(k.id, mk);
+      const mk = lf.marker([k.lat, k.lng], { title: k.title, keyboard: true, icon: lf.divIcon({ className: "", html: pinHtml(k.color ?? "#e8590c", k.label, k.id === selectedId, k.origin), iconSize: [30, 30], iconAnchor: [15, 15] }), zIndexOffset: k.origin ? 500 : 0 });
+      mk.on("click", () => cb.current.onSelect?.(k.id));
+      if (k.title) mk.bindTooltip(k.title, { direction: "top", offset: [0, -12] });
+      o.markers.set(k.id, mk); group.addLayer(mk);
     }
-    if (cluster && markers.length > 25) {
-      o.clusterer = new MarkerClusterer({ map: m, markers: [...o.markers.values()] });
-    } else { o.markers.forEach((mk) => mk.setMap(m)); }
+    group.addTo(m); o.group = group;
     if (fit && markers.length) {
-      const b = new google.maps.LatLngBounds(); markers.forEach((k) => b.extend(k));
-      if (markers.length === 1) { m.setCenter(markers[0]); m.setZoom(zoom ?? 14); } else m.fitBounds(b, 48);
-    } else if (center) { m.setCenter(center); if (zoom) m.setZoom(zoom); }
+      if (markers.length === 1) m.setView([markers[0].lat, markers[0].lng], zoom ?? 14);
+      else m.fitBounds(lf.latLngBounds(markers.map((k) => [k.lat, k.lng] as [number, number])), { padding: [40, 40], maxZoom: 16 });
+    } else if (center) m.setView([center.lat, center.lng], zoom ?? m.getZoom());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, markers, cluster, fit]);
+  }, [ready, markers, cluster, fit, center?.lat, center?.lng, zoom]);
 
-  // selection restyle
   useEffect(() => {
-    if (!ready) return;
-    for (const k of markers) { const mk = objs.current.markers.get(k.id); if (mk) { mk.setIcon(pin(k.origin ? "#0e1e2c" : k.color ?? "#d4502a", k.label, k.id === selectedId)); mk.setZIndex(k.id === selectedId ? 999 : undefined as never); } }
-    const sel = markers.find((k) => k.id === selectedId); if (sel) map.current?.panTo(sel);
+    if (!ready || !L.current) return;
+    const lf = L.current;
+    for (const k of markers) layers.current.markers.get(k.id)?.setIcon(lf.divIcon({ className: "", html: pinHtml(k.color ?? "#e8590c", k.label, k.id === selectedId, k.origin), iconSize: [30, 30], iconAnchor: [15, 15] }));
+    const sel = markers.find((k) => k.id === selectedId); if (sel) map.current?.panTo([sel.lat, sel.lng]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, ready]);
 
   useEffect(() => {
-    if (!ready || !map.current) return;
-    objs.current.lines.forEach((l) => l.setMap(null)); objs.current.lines = [];
-    for (const p of paths ?? []) {
-      if (p.points.length < 2) continue;
-      objs.current.lines.push(new google.maps.Polyline({ path: p.points, map: map.current, strokeColor: p.color ?? "#d4502a", strokeOpacity: p.dashed ? 0 : 0.85, strokeWeight: 4, ...(p.dashed ? { icons: [{ icon: { path: "M 0,-1 0,1", strokeOpacity: 0.8, scale: 3 }, offset: "0", repeat: "14px" }] } : {}) }));
-    }
+    if (!ready || !map.current || !L.current) return;
+    const lf = L.current; const o = layers.current;
+    o.lines.forEach((l) => l.remove()); o.lines = [];
+    for (const p of paths ?? []) if (p.points.length > 1) o.lines.push(lf.polyline(p.points.map((q) => [q.lat, q.lng] as [number, number]), { color: p.color ?? "#e8590c", weight: 4, opacity: 0.85, dashArray: p.dashed ? "8 8" : undefined }).addTo(map.current));
   }, [ready, paths]);
 
   useEffect(() => {
-    if (!ready || !map.current) return;
-    objs.current.circle?.setMap(null);
-    if (radiusM && center) objs.current.circle = new google.maps.Circle({ map: map.current, center, radius: radiusM, strokeColor: "#d4502a", strokeOpacity: 0.5, strokeWeight: 1.5, fillColor: "#d4502a", fillOpacity: 0.05, clickable: false });
+    if (!ready || !map.current || !L.current) return;
+    layers.current.circle?.remove();
+    if (radiusM && center) layers.current.circle = L.current.circle([center.lat, center.lng], { radius: radiusM, color: "#e8590c", weight: 1.5, opacity: 0.5, fillOpacity: 0.05, interactive: false }).addTo(map.current);
   }, [ready, radiusM, center?.lat, center?.lng]);
 
-  return <div ref={el} className={cn("min-h-64 bg-surface2", className)} role="application" aria-label="Interactive map" />;
+  return <div ref={el} className={cn("routiq-map min-h-64 bg-surface2", className)} role="application" aria-label="Interactive map" />;
 }
 
-/** Functional offline/unconfigured map: equirectangular scatter of the same markers (selectable, same callbacks). */
+/** Functional offline/unavailable map: equirectangular scatter of the same markers (selectable, same callbacks). */
 function FallbackMap({ markers, selectedId, onSelect, paths, center, className, reason }: Props & { reason: string }) {
   const pts = useMemo(() => [...markers, ...(center && !markers.length ? [{ id: "_c", ...center }] : [])], [markers, center]);
   const box = useMemo(() => {
     const all = [...pts, ...(paths ?? []).flatMap((p) => p.points)];
     if (!all.length) return { minLat: -60, maxLat: 70, minLng: -180, maxLng: 180 };
-    let minLat = Math.min(...all.map((p) => p.lat)), maxLat = Math.max(...all.map((p) => p.lat)), minLng = Math.min(...all.map((p) => p.lng)), maxLng = Math.max(...all.map((p) => p.lng));
+    const minLat = Math.min(...all.map((p) => p.lat)), maxLat = Math.max(...all.map((p) => p.lat)), minLng = Math.min(...all.map((p) => p.lng)), maxLng = Math.max(...all.map((p) => p.lng));
     const padLat = Math.max((maxLat - minLat) * 0.15, 0.01), padLng = Math.max((maxLng - minLng) * 0.15, 0.01);
     return { minLat: minLat - padLat, maxLat: maxLat + padLat, minLng: minLng - padLng, maxLng: maxLng + padLng };
   }, [pts, paths]);

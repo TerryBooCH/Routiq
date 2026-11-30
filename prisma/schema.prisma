@@ -523,18 +523,3 @@ model RateLimit {
   count   Int
   resetAt DateTime
 }
-
-// Account-wide ledger of billable Google Maps Platform calls (one row per day per budget bucket).
-model GoogleUsage {
-  day     String // YYYY-MM-DD (UTC)
-  bucket  String // e.g. places_search, places_details, routes, matrix_elements, geocode, autocomplete, photos, maps_loads
-  count   Int    @default(0)
-  blocked Int    @default(0) // calls refused by Routiq's own limits
-
-  @@id([day, bucket])
-}
-
-model AppSetting {
-  key   String @id
-  value Json
-}

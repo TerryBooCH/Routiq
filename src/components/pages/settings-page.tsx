@@ -7,15 +7,14 @@ import { Badge, Button, Dialog, ErrorNote, Field, Input, Notice, Select, Skeleto
 import { useConfig } from "@/components/map";
 import { useLocation } from "@/components/providers";
 import { api } from "@/lib/client/api";
-import { GoogleUsagePanel } from "./google-usage";
 import { CURRENCIES } from "@/lib/client/countries";
 
-const W: [string, string, string][] = [["rating", "Rating quality", "Bayesian-adjusted Google rating"], ["volume", "Review volume / popularity", "Log-scaled review count"], ["personal", "Personal relevance", "Your favourites, ratings & history"], ["distance", "Proximity", "Closer to your location scores higher"], ["value", "Value for money", "Lower Google price level"], ["seasonal", "Seasonal relevance", "Place type/tags vs current season"], ["opening", "Opening-hour compatibility", "Open now"]];
+const W: [string, string, string][] = [["rating", "Rating quality", "Bayesian-adjusted rating (only when a source provides one)"], ["volume", "Review volume / popularity", "Log-scaled review count"], ["personal", "Personal relevance", "Your favourites, ratings & history"], ["distance", "Proximity", "Closer to your location scores higher"], ["value", "Value for money", "Lower Google price level"], ["seasonal", "Seasonal relevance", "Place type/tags vs current season"], ["opening", "Opening-hour compatibility", "Open now"]];
 
 export function SettingsPage() {
   const qc = useQueryClient(); const toast = useToast(); const router = useRouter(); const { loc, setLoc } = useLocation();
   const s = useQuery({ queryKey: ["settings"], queryFn: () => api<any>("/api/settings") });
-  const cfg = useConfig(); const usage = useQuery({ queryKey: ["g-usage"], queryFn: () => api<any>("/api/google/usage") });
+  const cfg = useConfig();
   const [w, setW] = useState<Record<string, number> | null>(null); const [form, setForm] = useState<any>(null);
   const [pw, setPw] = useState({ current: "", next: "" }); const [del, setDel] = useState(false); const [delPw, setDelPw] = useState(""); const [delTxt, setDelTxt] = useState(""); const [err, setErr] = useState<unknown>(null);
   if (s.isLoading || !s.data) return <div className="mx-auto max-w-3xl space-y-4 p-8"><Skeleton className="h-40" /><Skeleton className="h-60" /></div>;
@@ -48,14 +47,11 @@ export function SettingsPage() {
 
       <section className="rounded-3xl border border-line bg-surface p-6"><h2 className="text-2xl">Integrations</h2>
         <ul className="mt-2 divide-y divide-line">
-          {row(!!cfg.data?.mapsKey, "Google Maps JavaScript API (browser key)", cfg.data?.mapsKey ? "Interactive maps enabled." : "Set GOOGLE_MAPS_BROWSER_KEY — maps fall back to a schematic view.")}
-          {row(!!cfg.data?.googleServerConfigured, "Google Places & Routes (server key)", cfg.data?.googleServerConfigured ? "Enabled — see the usage guard below for counters and limits." : "Set GOOGLE_MAPS_SERVER_KEY for discovery, search, details and routing. Without it Routiq uses saved data and labelled straight-line estimates.")}
+          {row(!!cfg.data?.geoEnabled, "OpenStreetMap places, search & routing", cfg.data?.geoEnabled ? "Free public services (Nominatim, Overpass, OSRM). No key needed; requests are throttled and cached." : "Switched off on this server (GEO_DISABLED). Saved data still works.")}
           {row(!!cfg.data?.ai.configured, "AI provider", cfg.data?.ai.configured ? `Using ${cfg.data.ai.provider}.` : "Set AI_PROVIDER (openai | anthropic | gemini | ollama) and its key in .env.")}
         </ul>
-        <p className="mt-3 text-xs text-muted">Keys live in the server environment and are never sent to your browser (the browser key is restricted to Maps JavaScript).</p>
+        <p className="mt-3 text-xs text-muted">Keys live in the server environment and are never sent to your browser.</p>
       </section>
-
-      <GoogleUsagePanel />
 
       <section className="rounded-3xl border border-line bg-surface p-6"><h2 className="text-2xl">Sample data</h2>
         <p className="mt-1 text-sm text-muted">Realistic places, collections, trips, visits and expenses for Singapore, Japan, Australia and India — clearly marked “Sample” and kept out of your statistics unless you opt in. Remove everything in one click.</p>

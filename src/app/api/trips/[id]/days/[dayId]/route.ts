@@ -10,7 +10,7 @@ export const PATCH = route<{ id: string; dayId: string }>(async ({ req, user, pa
   await db.tripDay.update({ where: { id: params.dayId }, data: { notes: i.notes } });
   return { ok: true };
 });
-// POST = recompute legs + schedule (e.g. after Google key was configured)
+// POST = recompute legs + schedule (replaces estimates with real road routes)
 export const POST = route<{ id: string; dayId: string }>(async ({ user, params }) => {
   const day = await db.tripDay.findFirst({ where: { id: params.dayId }, include: { stops: { select: { id: true } } } });
   const r = await refreshDay(user.id, params.id, params.dayId, { forceLegs: day?.stops.map((s) => s.id) });

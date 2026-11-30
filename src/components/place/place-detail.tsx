@@ -36,7 +36,7 @@ export function PlaceDetail({ id }: { id: string }) {
       <Link href="/places" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" />My Places</Link>
       <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2"><Badge style={{ background: catColor(p.category?.name) + "22", color: catColor(p.category?.name) }}>{p.category?.name ?? "Uncategorised"}</Badge>{p.origin === "DEMO" && <Badge>Sample data</Badge>}{p.googlePlaceId && <Badge>Google linked</Badge>}</div>
+          <div className="flex flex-wrap items-center gap-2"><Badge style={{ background: catColor(p.category?.name) + "22", color: catColor(p.category?.name) }}>{p.category?.name ?? "Uncategorised"}</Badge>{p.origin === "DEMO" && <Badge>Sample data</Badge>}{p.googlePlaceId?.startsWith("osm:") && <Badge>OpenStreetMap linked</Badge>}</div>
           <h1 className="mt-2 text-4xl md:text-5xl">{p.name}</h1>
           <p className="mt-1 text-muted">{flag(p.countryCode)} {[p.address, p.city, p.country].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(" · ") || `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`}</p>
         </div>
@@ -56,7 +56,7 @@ export function PlaceDetail({ id }: { id: string }) {
           <section>
             <div className="mb-3 flex items-center justify-between"><h2 className="text-2xl">Photos</h2><div><input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="hidden" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} /><Button size="sm" loading={uploading} onClick={() => fileRef.current?.click()}><Camera className="size-4" />Add photo</Button></div></div>
             {p.photos.length ? <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{p.photos.map((ph: any) => <img key={ph.id} src={ph.url} alt={ph.caption ?? `Photo of ${p.name}`} loading="lazy" className="aspect-square w-full rounded-2xl object-cover" />)}</div>
-              : <p className="rounded-2xl border border-dashed border-line px-4 py-6 text-center text-sm text-muted">Your own photos live here. Google photos are never stored.</p>}
+              : <p className="rounded-2xl border border-dashed border-line px-4 py-6 text-center text-sm text-muted">Your own photos live here.</p>}
           </section>
 
           <section>
@@ -92,9 +92,9 @@ export function PlaceDetail({ id }: { id: string }) {
             {p.socialRefs.length > 0 && <div className="mt-3 text-sm"><div className="text-xs text-muted">Social references (added by you)</div><ul className="mt-1 space-y-0.5">{p.socialRefs.map((s: string) => <li key={s} className="truncate">{/^https?:/.test(s) ? <a className="text-accent underline" href={s} target="_blank" rel="noreferrer">{s}</a> : s}</li>)}</ul></div>}
           </div>
           <div className="rounded-3xl border border-line bg-surface p-5">
-            <h3 className="mb-1 text-lg">Google data</h3><p className="mb-3 text-xs text-muted">Source: Google Places. Cached snapshot — not your own data.</p>
-            {p.gRating != null ? <div className="text-sm"><b className="text-lg">{p.gRating.toFixed(1)}★</b> <span className="text-muted">{p.gReviewCount?.toLocaleString()} reviews{p.gPriceLevel != null ? ` · ${PRICE[p.gPriceLevel]}` : ""}</span></div> : <p className="text-sm text-muted">No Google rating stored for this place.</p>}
-            {hours ? <ul className="mt-3 space-y-0.5 text-[13px]">{hours.map((h) => <li key={h}>{h}</li>)}</ul> : <p className="mt-2 text-sm text-muted">Opening hours unavailable.</p>}
+            <h3 className="mb-1 text-lg">Map data</h3><p className="mb-3 text-xs text-muted">Source: {p.googlePlaceId?.startsWith("osm:") ? "OpenStreetMap contributors" : "your own entry"}. OpenStreetMap has no ratings, reviews or prices, so none are shown.</p>
+            {p.gRating != null && <div className="mb-2 text-sm"><b className="text-lg">{p.gRating.toFixed(1)}★</b> <span className="text-muted">{p.gReviewCount?.toLocaleString()} reviews{p.gPriceLevel != null ? ` · ${PRICE[p.gPriceLevel]}` : ""} (imported earlier)</span></div>}
+            {hours ? <ul className="space-y-0.5 text-[13px]">{hours.map((h) => <li key={h}>{h}</li>)}</ul> : <p className="text-sm text-muted">Opening hours unavailable.</p>}
             <a href={mapsPlace(p)} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1.5 text-sm text-accent hover:underline">Open in Google Maps<ExternalLink className="size-3.5" /></a>
           </div>
           <div className="rounded-3xl border border-line bg-surface p-5">

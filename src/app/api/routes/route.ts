@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { body, route } from "@/lib/api";
-import { pointSchema, modeEnum } from "@/server/google-routes";
+import { pointSchema, modeEnum } from "@/server/geo-routes";
 import { legFor } from "@/server/trips";
 
 // Ad-hoc route between two points (powers the AI calculate_route tool and the map "compare modes" panel).

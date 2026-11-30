@@ -5,12 +5,14 @@ export type Weights = {
 };
 export const DEFAULT_WEIGHTS: Weights = { rating: 25, volume: 20, personal: 15, distance: 15, value: 10, seasonal: 10, opening: 5 };
 
-export const BAYES_PRIOR_MEAN = 4.2; // typical mean Google rating for listed venues; prior for shrinkage
+export const BAYES_PRIOR_MEAN = 4.2; // typical mean rating for listed venues; prior for shrinkage
 export const BAYES_PRIOR_WEIGHT = 50; // "virtual reviews" pulling small samples toward the mean
 
 export type RankInput = {
   rating?: number | null;
   reviewCount?: number | null;
+  /** has a Wikipedia/Wikidata entry (OpenStreetMap data has no review counts; this is a rough "well known" signal) */
+  notable?: boolean;
   priceLevel?: number | null; // 0..4
   location: LatLng;
   openNow?: boolean | null;
@@ -61,12 +63,13 @@ export function rankPlace(p: RankInput, ctx: RankContext, weights: Weights = DEF
   // 1. rating quality (Bayesian-shrunk; 3.0★→0, 5.0★→1)
   if (p.rating != null && p.reviewCount != null && p.reviewCount > 0) {
     const adj = bayesianRating(p.rating, p.reviewCount);
-    add("rating", "Rating quality", clamp01((adj - 3) / 2), "google", `${p.rating}★ over ${p.reviewCount} reviews → ${adj.toFixed(2)}★ after Bayesian adjustment`);
-  } else add("rating", "Rating quality", null, "google", "unavailable");
+    add("rating", "Rating quality", clamp01((adj - 3) / 2), "place-data", `${p.rating}★ over ${p.reviewCount} reviews → ${adj.toFixed(2)}★ after Bayesian adjustment`);
+  } else add("rating", "Rating quality", null, "place-data", "unavailable");
 
   // 2. review volume (log-scaled, saturates at 10k reviews)
-  if (p.reviewCount != null) add("volume", "Review volume / popularity", clamp01(Math.log10(p.reviewCount + 1) / 4), "google", `${p.reviewCount.toLocaleString()} reviews`);
-  else add("volume", "Review volume / popularity", null, "google", "unavailable");
+  if (p.reviewCount != null) add("volume", "Review volume / popularity", clamp01(Math.log10(p.reviewCount + 1) / 4), "place-data", `${p.reviewCount.toLocaleString()} reviews`);
+  else if (p.notable != null) add("volume", "Well known", p.notable ? 0.8 : 0.2, "openstreetmap", p.notable ? "has a Wikipedia/Wikidata entry (proxy for notability — OSM has no review data)" : "no Wikipedia/Wikidata entry (not necessarily unpopular)");
+  else add("volume", "Review volume / popularity", null, "place-data", "unavailable");
 
   // 3. personal relevance (from your own history only)
   {
@@ -89,8 +92,8 @@ export function rankPlace(p: RankInput, ctx: RankContext, weights: Weights = DEF
   if (p.priceLevel != null) {
     const pref = ctx.budgetPreference ?? 4;
     const base = 1 - p.priceLevel / 4;
-    add("value", "Value for money", clamp01(p.priceLevel > pref ? base * 0.5 : base), "google", `price level ${p.priceLevel}/4`);
-  } else add("value", "Value for money", null, "google", "unavailable");
+    add("value", "Value for money", clamp01(p.priceLevel > pref ? base * 0.5 : base), "place-data", `price level ${p.priceLevel}/4`);
+  } else add("value", "Value for money", null, "place-data", "unavailable");
 
   // 6. seasonal relevance (heuristic: place type/tags vs. current hemisphere-aware season)
   {
@@ -109,8 +112,8 @@ export function rankPlace(p: RankInput, ctx: RankContext, weights: Weights = DEF
   }
 
   // 7. opening-hour compatibility
-  if (p.openNow != null) add("opening", "Opening-hour compatibility", p.openNow ? 1 : 0, "google", p.openNow ? "open now" : "closed now");
-  else add("opening", "Opening-hour compatibility", null, "google", "hours unavailable");
+  if (p.openNow != null) add("opening", "Opening-hour compatibility", p.openNow ? 1 : 0, "place-data", p.openNow ? "open now" : "closed now");
+  else add("opening", "Opening-hour compatibility", null, "place-data", "hours unavailable");
 
   // Weighted mean over AVAILABLE factors only (weights renormalised) — missing metrics never count as zero.
   const avail = f.filter((x) => x.value != null && x.weight > 0);

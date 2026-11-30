@@ -4,7 +4,7 @@ import { body, HttpError, route } from "@/lib/api";
 import { buildDayView, loadDay, refreshDay, dayCtx } from "@/server/trips";
 import { optimiseDay, type LegMatrix } from "@/lib/optimise";
 import { dateOnly, localParts } from "@/lib/time";
-import { routeMatrix, googleConfigured } from "@/lib/google";
+import { routeMatrix, geoEnabled } from "@/lib/osm";
 import { callAiServiceOptimise } from "@/server/ai-service";
 import type { Mode } from "@/lib/geo";
 import type { SchedStop } from "@/lib/schedule";
@@ -26,13 +26,13 @@ export const POST = route<{ id: string; dayId: string }>(async ({ user, params }
   const { ctx, stops } = await sched(user.id, params.id, params.dayId);
   let matrix: LegMatrix | undefined; let routing = "haversine-estimate";
   const placeStops = stops.filter((s) => s.place);
-  if (googleConfigured() && placeStops.length >= 2 && placeStops.length <= 25) {
+  if (geoEnabled() && placeStops.length >= 2 && placeStops.length <= 25) {
     try {
       const mode = placeStops[0].travelMode;
       const m = await routeMatrix(placeStops.map((s) => s.place!), mode);
       matrix = {};
-      placeStops.forEach((a, i) => placeStops.forEach((b, j) => { const leg = m[i][j]; if (i !== j && leg) matrix![`${a.id}>${b.id}`] = { minutes: Math.max(1, Math.round(leg.seconds / 60)), meters: leg.meters, source: "google-routes" }; }));
-      routing = "google-route-matrix";
+      placeStops.forEach((a, i) => placeStops.forEach((b, j) => { const leg = m[i][j]; if (i !== j && leg) matrix![`${a.id}>${b.id}`] = { minutes: Math.max(1, Math.round(leg.seconds / 60)), meters: leg.meters, source: "osm-routing" }; }));
+      routing = "osrm-matrix";
     } catch { /* fall back to estimates */ }
   }
   const remote = await callAiServiceOptimise({ stops, ctx, matrix }).catch(() => null);

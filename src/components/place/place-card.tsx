@@ -50,7 +50,9 @@ export function PlaceCard({ place, expanded: initiallyExpanded, selected, onSele
             <div className="mt-0.5 truncate text-xs text-muted">{[place.category ?? place.primaryType?.replace(/_/g, " "), place.address].filter(Boolean).join(" · ")}</div></div>
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-          {place.rating != null ? <span className="inline-flex items-center gap-1 font-medium"><Star className="size-3.5 fill-accent text-accent" />{place.rating.toFixed(1)}{place.reviewCount != null && <span className="font-normal text-muted">({place.reviewCount.toLocaleString()})</span>}</span> : place.source === "google" && <span className="text-muted">No rating</span>}
+          {place.rating != null && <span className="inline-flex items-center gap-1 font-medium"><Star className="size-3.5 fill-accent text-accent" />{place.rating.toFixed(1)}{place.reviewCount != null && <span className="font-normal text-muted">({place.reviewCount.toLocaleString()})</span>}</span>}
+          {place.notable && <span className="inline-flex items-center gap-1 font-medium text-accent" title="Has a Wikipedia/Wikidata entry — a free signal that a place is well known">★ Well known</span>}
+          {place.cuisine && <span className="capitalize text-muted">{place.cuisine.split(";")[0].replace(/_/g, " ")}</span>}
           {place.priceLevel != null && <span className="text-muted">{PRICE[place.priceLevel]}</span>}
           {place.distanceM != null && <span className="text-muted">{fmtDist(place.distanceM)}</span>}
           {place.openNow != null && <span className={place.openNow ? "font-medium text-good" : "text-bad"}>{place.openNow ? "Open now" : "Closed now"}</span>}
@@ -61,7 +63,7 @@ export function PlaceCard({ place, expanded: initiallyExpanded, selected, onSele
           <Button size="icon" variant="ghost" aria-label={saved ? "Saved" : "Save place"} aria-pressed={saved} title={saved ? "Saved" : "Save"} onClick={() => !saved && toggleStatus(place, "WANT_TO_VISIT")}>{saved ? <BookmarkCheck className="size-[18px] text-accent" /> : <Bookmark className="size-[18px]" />}</Button>
           <Button size="icon" variant="ghost" aria-label="Favourite" aria-pressed={fav} title="Favourite" onClick={() => toggleStatus(place, "FAVOURITE")}><Heart className={cn("size-[18px]", fav && "fill-accent text-accent")} /></Button>
           <Button size="icon" variant="ghost" aria-label="Mark visited" title="Log visit" onClick={() => setVisit(true)}><CheckCircle2 className={cn("size-[18px]", visited && "text-good")} /></Button>
-          <a href={mapsDirections(place)} target="_blank" rel="noreferrer" aria-label="Directions in Google Maps" title="Directions" className="grid h-9 w-9 place-items-center rounded-xl transition hover:bg-surface2"><Navigation className="size-[18px]" /></a>
+          <a href={mapsDirections(place)} target="_blank" rel="noreferrer" aria-label="Directions (opens Google Maps)" title="Directions" className="grid h-9 w-9 place-items-center rounded-xl transition hover:bg-surface2"><Navigation className="size-[18px]" /></a>
           <Button size="sm" variant="outline" className="ml-auto" onClick={() => setTrip(true)}><Plus className="size-3.5" />Itinerary</Button>
           {place.factors && <Button size="icon" variant="ghost" aria-label="Why this rank?" aria-expanded={expanded} onClick={() => setExpanded((x) => !x)}><ChevronDown className={cn("size-4 transition", expanded && "rotate-180")} /></Button>}
         </div>
@@ -74,5 +76,5 @@ export function PlaceCard({ place, expanded: initiallyExpanded, selected, onSele
 }
 
 /** Maps API/saved-place DTOs to the card model. */
-export const fromDiscover = (i: any): CardPlace => ({ key: i.googlePlaceId, name: i.name, category: null, primaryType: i.primaryType, rating: i.rating, reviewCount: i.reviewCount, priceLevel: i.priceLevel, distanceM: i.distanceM, openNow: i.openNow, summary: i.summary, photoUrl: i.photoUrl, score: i.score, factors: i.factors, lat: i.lat, lng: i.lng, googlePlaceId: i.googlePlaceId, address: i.address, types: i.types, saved: i.saved, source: "google" });
+export const fromDiscover = (i: any): CardPlace => ({ key: i.googlePlaceId, name: i.name, category: null, primaryType: i.primaryType, rating: i.rating, reviewCount: i.reviewCount, priceLevel: i.priceLevel, distanceM: i.distanceM, openNow: i.openNow, summary: i.summary, photoUrl: i.photoUrl, score: i.score, factors: i.factors, lat: i.lat, lng: i.lng, googlePlaceId: i.googlePlaceId, address: i.address, types: i.types, saved: i.saved, source: "osm", notable: i.notable, cuisine: i.cuisine });
 export const fromSaved = (p: any): CardPlace => ({ key: p.id, name: p.name, category: p.category?.name, rating: p.gRating, reviewCount: p.gReviewCount, priceLevel: p.gPriceLevel, distanceM: p.distanceM, photoUrl: p.photoUrl ?? null, lat: p.lat, lng: p.lng, googlePlaceId: p.googlePlaceId, address: p.address ?? [p.city, p.country].filter(Boolean).join(", "), types: p.gTypes, tags: p.tags, saved: { id: p.id, statuses: p.statuses, tags: p.tags, personalRating: p.personalRating }, source: "saved" });

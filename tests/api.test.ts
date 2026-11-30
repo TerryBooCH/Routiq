@@ -37,14 +37,14 @@ describe("2-5. places, duplicates, tags", () => {
     expect(placeA.tags.sort()).toEqual(["Cheap", "Hidden Gem", "Local Favourite"]);
     expect(placeA.category.name).toBe("Food"); expect(placeA.statuses).toEqual(["WANT_TO_VISIT"]);
   });
-  it("saves a Google Places result (snapshot fields) keyed by Google Place ID", async () => {
+  it("saves a map-search result (snapshot fields) keyed by its external place ID", async () => {
     // exercises the same endpoint the UI calls after a Places search, using a Google-shaped payload
     const r = await c.post("/api/places", { name: "Gardens by the Bay", lat: 1.2816, lng: 103.8636, googlePlaceId: "ChIJMTest123456789", gRating: 4.7, gReviewCount: 90000, gPriceLevel: 2, gTypes: ["tourist_attraction", "park"], countryCode: "SG", city: "Singapore", timezone: "Asia/Singapore" });
     expect(r.status).toBe(201); expect(r.json.place.origin).toBe("GOOGLE"); expect(r.json.place.googlePlaceId).toBe("ChIJMTest123456789"); expect(r.json.place.category.name).toBe("Nature");
   });
   it("detects duplicates by Google ID, proximity, name, address; offers merge", async () => {
     let r = await c.post("/api/places", { name: "Totally Different", lat: 50, lng: 10, googlePlaceId: "ChIJMTest123456789" });
-    expect(r.status).toBe(409); expect(r.json.duplicates[0].reasons).toContain("Same Google Place ID");
+    expect(r.status).toBe(409); expect(r.json.duplicates[0].reasons).toContain("Same map place ID");
     r = await c.post("/api/places", { name: "hidden noodle shop ", lat: 13.7563, lng: 100.5019 });
     expect(r.status).toBe(409); expect(r.json.duplicates[0].id).toBe(placeA.id);
     r = await c.post("/api/places", { name: "Other name", lat: 13.9, lng: 100.9, address: "12 Yaowarat Road, Bangkok" });
@@ -138,7 +138,7 @@ describe("9-14. trips, itinerary, validation, routing", () => {
     const d = meal.json.day;
     expect(d.stops).toHaveLength(4); stopIds = d.stops.map((s: any) => s.id);
     expect(d.stops[1].legMin).toBeGreaterThan(0); expect(d.stops[1].arriveMin).toBeGreaterThanOrEqual(d.stops[0].departMin + d.stops[1].legMin);
-    expect(d.stops[1].legSource).toMatch(/haversine-estimate|google-routes/);
+    expect(d.stops[1].legSource).toMatch(/haversine-estimate|osm-routing/);
     expect(d.summary.stops).toBe(4);
     const p0 = (await c.get(`/api/places/${places[0].id}`)).json; expect(p0.statuses).toContain("PLANNED");
   });
@@ -186,7 +186,7 @@ describe("9-14. trips, itinerary, validation, routing", () => {
   it("calculates routes for all modes (estimate fallback labelled when Google key absent)", async () => {
     const r = await c.post("/api/routes", { from: { lat: 35.7148, lng: 139.7967 }, to: { lat: 35.6764, lng: 139.6993 } });
     expect(r.status).toBe(200); expect(r.json.results).toHaveLength(4);
-    for (const x of r.json.results) { expect(x.minutes).toBeGreaterThan(0); expect(["google-routes", "haversine-estimate"]).toContain(x.source); }
+    for (const x of r.json.results) { expect(x.minutes).toBeGreaterThan(0); expect(["osm-routing", "haversine-estimate"]).toContain(x.source); }
     const walk = r.json.results.find((x: any) => x.mode === "WALK").minutes, drive = r.json.results.find((x: any) => x.mode === "DRIVE").minutes;
     expect(walk).toBeGreaterThan(drive);
   });
@@ -304,7 +304,7 @@ describe("import/export + demo + account", () => {
     const found = (await c.get("/api/places?q=Shibuya")).json.items[0]; expect(found.tags).toContain("rooftop");
     const exp = await c.get("/api/places/export"); expect(exp.text).toContain("Tokyo Tower");
   });
-  it("parses pasted Google Maps URLs (coordinates, no Google key needed)", async () => {
+  it("parses pasted Google Maps URLs (coordinates only; no API needed)", async () => {
     const r = await c.post("/api/places/from-url", { url: "https://www.google.com/maps/place/Senso-ji/@35.7148,139.7967,17z/data=!3d35.7147651!4d139.7966553" });
     expect(r.status).toBe(200); expect(r.json.draft.name).toBe("Senso-ji"); expect(r.json.draft.lat).toBeCloseTo(35.7147651);
     expect((await c.post("/api/places/from-url", { url: "https://evil.example/x" })).status).toBe(400);
@@ -342,28 +342,10 @@ describe("import/export + demo + account", () => {
     expect((await c.get("/api/settings")).json.weights.rating).toBe(40);
     expect((await fetch(BASE + "/api/health")).status).toBe(200);
   });
-  it("discovery degrades gracefully without Google: still returns saved places", async () => {
+  it("discovery degrades gracefully when online lookups are off: still returns saved places", async () => {
     const r = await c.get("/api/discover?lat=13.7563&lng=100.5018&radiusKm=3&categories=restaurants&saved=1");
     expect(r.status).toBe(200);
-    if (!process.env.GOOGLE_MAPS_SERVER_KEY) { expect(r.json.error.code).toBe("not_configured"); expect(r.json.items).toEqual([]); }
+    if (process.env.GEO_DISABLED === "true") { expect(r.json.error.code).toBe("not_configured"); expect(r.json.items).toEqual([]); }
     expect(r.json.saved.length).toBeGreaterThan(0); expect(r.json.saved[0].distanceM).toBeDefined();
-  });
-});
-
-describe("Google usage guard API (no Google calls are made)", () => {
-  it("exposes counters, clamps limits server-side, and the master switch gates config", async () => {
-    const u = (await c.get("/api/google/usage")).json;
-    expect(u.buckets.map((b: any) => b.id)).toEqual(expect.arrayContaining(["places_search", "places_details", "routes", "matrix_elements", "geocode", "maps_loads"]));
-    for (const b of u.buckets) { expect(b.monthly).toBeLessThanOrEqual(b.maxMonthly); expect(b.maxMonthly).toBeLessThanOrEqual(Math.floor(b.freeCap * 0.9)); }
-    const raised = (await c.patch("/api/google/usage", { limits: { places_search: { monthly: 50000 } } })).json;
-    expect(raised.buckets.find((b: any) => b.id === "places_search").monthly).toBe(900); // cannot exceed 90% of the free tier
-    const lowered = (await c.patch("/api/google/usage", { limits: { places_search: { monthly: 5, daily: 2 } } })).json;
-    expect(lowered.buckets.find((b: any) => b.id === "places_search")).toMatchObject({ monthly: 5, daily: 2 });
-    expect((await c.patch("/api/google/usage", { limits: { bogus: { monthly: 1 } } })).status).toBe(400);
-    await c.patch("/api/google/usage", { enabled: false });
-    expect((await c.get("/api/config")).json).toMatchObject({ googleEnabled: false, mapsKey: null });
-    expect((await c.post("/api/google/maps-load")).status).toBe(429); // map loads are refused while paused
-    await c.patch("/api/google/usage", { enabled: true, limits: { places_search: { monthly: 600, daily: 120 } } });
-    expect((await c.post("/api/google/maps-load")).status).toBe(200);
   });
 });

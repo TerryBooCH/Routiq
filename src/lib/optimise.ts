@@ -3,7 +3,7 @@ import { checkHours } from "./hours";
 import { computeSchedule, summarise, validateDay, type DayCtx, type SchedStop, type Scheduled } from "./schedule";
 
 export type Leg = { minutes: number; meters: number; source: string };
-/** Optional provider (e.g. Google Route Matrix) keyed `${fromStopId}>${toStopId}`. Falls back to estimate. */
+/** Optional provider (e.g. OSRM table) keyed `${fromStopId}>${toStopId}`. Falls back to estimate. */
 export type LegMatrix = Record<string, Leg>;
 
 export type OptimiseResult = {
@@ -163,7 +163,7 @@ export function optimiseDay(stops: SchedStop[], ctx: DayCtx, matrix?: LegMatrix,
   }
   if (!changed) notes.push("Current order is already the best found for travel time, opening hours and priority.");
   if (pinnedIdx.length) notes.push(`${pinnedIdx.length} confirmed stop(s) were left exactly as you set them.`);
-  if (before.sched.some((s) => s.legSource === "haversine-estimate")) notes.push("Some travel times are straight-line estimates (Google Routes unavailable or not yet fetched).");
+  if (before.sched.some((s) => s.legSource === "haversine-estimate")) notes.push("Some travel times are straight-line estimates (real routes unavailable or not yet fetched).");
 
   return { method, order: newOrder.map((s) => s.id), changed, before: before.m, after: after.m, changes, suggestedDrops, pinned: pinnedIdx.map((i) => stops[i].id), notes };
 }

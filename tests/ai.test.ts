@@ -98,7 +98,7 @@ describe("AI tools: validation, confirmation and safety", () => {
   });
   it("calculate_route labels the source of its numbers", async () => {
     const r: any = (await runTool("calculate_route", { from_lat: 28.6562, from_lng: 77.241, to_lat: 28.5933, to_lng: 77.2507 }, { userId: u.id })).data;
-    expect(r).toHaveLength(3); for (const x of r) expect(["google-routes", "haversine-estimate"]).toContain(x.source);
+    expect(r).toHaveLength(3); for (const x of r) expect(["osm-routing", "haversine-estimate"]).toContain(x.source);
   });
   it("tool JSON schemas are valid objects for every provider", () => {
     for (const t of toolSpecs()) { expect((t.parameters as any).type).toBe("object"); expect(t.description.length).toBeGreaterThan(10); }

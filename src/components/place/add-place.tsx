@@ -39,7 +39,7 @@ export function AddPlaceDialog({ open, onClose, draft: initial, onSaved }: { ope
     <Dialog open={open} onClose={onClose} title={draft ? "Review & save" : "Add a place"} wide>
       {!draft && (
         <div className="space-y-4">
-          <Segmented value={tab} onChange={setTab} label="How to add" options={[{ value: "search", label: <><Search className="size-3.5" />Search Google</> }, { value: "link", label: <><Link2 className="size-3.5" />Paste link</> }, { value: "manual", label: <><PenLine className="size-3.5" />Manual / coordinates</> }]} />
+          <Segmented value={tab} onChange={setTab} label="How to add" options={[{ value: "search", label: <><Search className="size-3.5" />Search places</> }, { value: "link", label: <><Link2 className="size-3.5" />Paste link</> }, { value: "manual", label: <><PenLine className="size-3.5" />Manual / coordinates</> }]} />
           {tab === "search" && <SearchTab center={loc} onPick={setDraft} />}
           {tab === "link" && <LinkTab onDraft={setDraft} />}
           {tab === "manual" && <ManualTab onDraft={setDraft} center={loc} />}
@@ -50,7 +50,7 @@ export function AddPlaceDialog({ open, onClose, draft: initial, onSaved }: { ope
           <div className="flex items-start gap-3 rounded-2xl bg-surface2 p-3">
             <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-surface"><MapPin className="size-5 text-accent" /></div>
             <div className="min-w-0"><div className="truncate font-medium">{draft.name}</div><div className="truncate text-xs text-muted">{draft.address ?? `${draft.lat.toFixed(5)}, ${draft.lng.toFixed(5)}`}</div>
-              {draft.googlePlaceId && <Badge className="mt-1">Google Place linked</Badge>}</div>
+              {draft.googlePlaceId && <Badge className="mt-1">OpenStreetMap place linked</Badge>}</div>
             {!initial && <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setDraft(null)}>Change</Button>}
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -89,24 +89,22 @@ export function AddPlaceDialog({ open, onClose, draft: initial, onSaved }: { ope
 
 function SearchTab({ center, onPick }: { center: { lat: number; lng: number }; onPick: (d: Draft) => void }) {
   const [q, setQ] = useState(""); const [results, setResults] = useState<any[] | null>(null); const [loading, setLoading] = useState(false); const [error, setError] = useState<unknown>(null);
-  const usage = useQuery({ queryKey: ["g-usage"], queryFn: () => api<any>("/api/google/usage"), staleTime: 15_000 });
-  const b = usage.data?.buckets.find((x: any) => x.id === "places_search");
-  // Explicit search only (button / Enter): typing never triggers a billable Google call.
+  // Explicit search only (button / Enter): typing never triggers a lookup.
   async function run(e: React.FormEvent) {
     e.preventDefault(); if (q.trim().length < 2) return; setLoading(true); setError(null);
-    try { setResults((await api(`/api/google/search?q=${encodeURIComponent(q)}&lat=${center.lat}&lng=${center.lng}&radiusKm=50`)).items); usage.refetch(); } catch (err) { setError(err); setResults(null); }
+    try { setResults((await api(`/api/geo/search?q=${encodeURIComponent(q)}&lat=${center.lat}&lng=${center.lng}&radiusKm=50`)).items); } catch (err) { setError(err); setResults(null); }
     setLoading(false);
   }
   async function pick(r: any) {
     let d: Draft | null = null;
-    try { d = (await api(`/api/google/details/${r.googlePlaceId}`)).draft; } catch { /* fall back to the search result we already have (no extra lookup) */ }
+    try { d = (await api(`/api/geo/details?id=${encodeURIComponent(r.googlePlaceId)}`)).draft; } catch { /* fall back to the search result we already have (no extra lookup) */ }
     onPick(d ?? { name: r.name, lat: r.lat, lng: r.lng, address: r.address, googlePlaceId: r.googlePlaceId, gRating: r.rating, gReviewCount: r.reviewCount, gPriceLevel: r.priceLevel, gTypes: r.types, countryCode: r.countryCode, country: r.country, city: r.city });
   }
   return (
     <div className="space-y-3">
-      <form onSubmit={run} className="flex gap-2"><div className="relative flex-1"><Search className="absolute left-3 top-3 size-4 text-muted" /><Input autoFocus className="pl-9" placeholder="Restaurant, landmark, hotel…  then press Enter" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search Google Places" /></div>
+      <form onSubmit={run} className="flex gap-2"><div className="relative flex-1"><Search className="absolute left-3 top-3 size-4 text-muted" /><Input autoFocus className="pl-9" placeholder="Restaurant, landmark, hotel…  then press Enter" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search places Places" /></div>
         <Button type="submit" variant="primary" loading={loading} disabled={q.trim().length < 2}>Search</Button></form>
-      {b && <p className="text-xs text-muted">1 Google lookup per search · {b.usedMonth}/{b.monthly} used this month. Saving a result uses 1 more (to fetch its details).</p>}
+      <p className="text-xs text-muted">Searches OpenStreetMap (free). Press Enter to search — lookups never run while you type.</p>
       {error ? <Notice tone="warn">{(error as Error).message}<br /><span className="text-muted">You can still add places via a pasted link or manually.</span></Notice> : null}
       {results && !results.length && <p className="py-4 text-center text-sm text-muted">No results.</p>}
       <ul className="max-h-[48dvh] space-y-1.5 overflow-y-auto">
@@ -135,7 +133,7 @@ function LinkTab({ onDraft }: { onDraft: (d: Draft) => void }) {
   }
   return (
     <form onSubmit={go} className="space-y-3">
-      <Field label="Google Maps link" hint="Share links (maps.app.goo.gl), place URLs and coordinate URLs are supported."><Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://maps.app.goo.gl/…" autoFocus /></Field>
+      <Field label="Map link" hint="Google Maps share links (maps.app.goo.gl), place URLs and coordinate links are read directly — no Google account or API needed."><Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://maps.app.goo.gl/…" autoFocus /></Field>
       <ErrorNote error={error} />{warn.map((w) => <Notice key={w}>{w}</Notice>)}
       <Button type="submit" variant="primary" loading={busy} disabled={!url.trim()}>Look up place</Button>
     </form>

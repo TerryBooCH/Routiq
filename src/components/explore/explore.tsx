@@ -94,7 +94,7 @@ export function ExplorePage({ userName }: { userName: string }) {
 
 function Results({ group, cat, query, filters, setFilters, fOpen, setFOpen, view, setView, expanded, setExpanded }: any) {
   const { loc, radiusKm } = useLocation();
-  // Browsing a whole group costs at most 2 Google lookups (one per category); pick a sub-category for a single lookup.
+  // Browsing a group runs a single OpenStreetMap lookup covering its main categories.
   const cats = cat ? cat : group ? (GROUP_DEFAULTS[group] ?? []).slice(0, 2).join(",") : "";
   const params = { lat: String(loc.lat), lng: String(loc.lng), radiusKm: String(radiusKm), categories: cats.replace(/,$/, ""), q: query || undefined, minRating: filters.minRating, minReviews: filters.minReviews, maxPrice: filters.maxPrice, openNow: filters.openNow ? "1" : undefined, favourites: filters.favourites ? "1" : undefined, visited: filters.visited || undefined, tag: filters.tag || undefined, sort: filters.sort, saved: "1", limit: "40" };
   const q = useDiscover(params);
@@ -121,7 +121,7 @@ function Results({ group, cat, query, filters, setFilters, fOpen, setFOpen, view
         </div>
       </div>
       {fOpen && <FilterPanel filters={filters} setFilters={setFilters} />}
-      {q.data?.error && <Notice className="mb-4"><b>Google results unavailable.</b> {q.data.error.message}</Notice>}
+      {q.data?.error && <Notice className="mb-4"><b>Nearby places unavailable.</b> {q.data.error.message}</Notice>}
       <div className={cn("grid gap-4", view === "split" && "lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]")}>
         {view !== "map" && (
           <div ref={listRef} className={cn("space-y-3", view === "split" && "lg:max-h-[calc(100dvh-14rem)] lg:overflow-y-auto lg:pr-2")}>
@@ -144,10 +144,7 @@ function FilterPanel({ filters, setFilters }: { filters: Filters; setFilters: (f
   const set = (p: Partial<Filters>) => setFilters({ ...filters, ...p });
   return (
     <div className="mb-4 grid gap-4 rounded-2xl border border-line bg-surface p-4 sm:grid-cols-2 lg:grid-cols-4">
-      <Field label="Min Google rating"><Select value={filters.minRating} onChange={(e) => set({ minRating: e.target.value })}><option value="">Any</option><option value="3.5">3.5+</option><option value="4">4.0+</option><option value="4.5">4.5+</option></Select></Field>
-      <Field label="Min reviews"><Select value={filters.minReviews} onChange={(e) => set({ minReviews: e.target.value })}><option value="">Any</option><option value="50">50+</option><option value="200">200+</option><option value="1000">1,000+</option><option value="5000">5,000+</option></Select></Field>
-      <Field label="Max price"><Select value={filters.maxPrice} onChange={(e) => set({ maxPrice: e.target.value })}><option value="">Any</option><option value="1">$</option><option value="2">$$</option><option value="3">$$$</option></Select></Field>
-      <Field label="Sort by"><Select value={filters.sort} onChange={(e) => set({ sort: e.target.value })}><option value="score">Routiq score</option><option value="distance">Distance</option><option value="rating">Rating</option><option value="reviews">Review count</option></Select></Field>
+      <Field label="Sort by"><Select value={filters.sort} onChange={(e) => set({ sort: e.target.value })}><option value="score">Routiq score</option><option value="distance">Distance</option><option value="rating">Well known first</option></Select></Field>
       <Field label="My status"><Select value={filters.visited} onChange={(e) => set({ visited: e.target.value as Filters["visited"] })}><option value="">All</option><option value="no">Not visited yet</option><option value="yes">Visited</option></Select></Field>
       <Field label="My tag"><Select value={filters.tag} onChange={(e) => set({ tag: e.target.value })}><option value="">Any</option>{tags.data?.tags.map((t) => <option key={t.name}>{t.name}</option>)}</Select></Field>
       <div className="flex items-end gap-3 sm:col-span-2"><Chip active={filters.openNow} onClick={() => set({ openNow: !filters.openNow })}>Open now</Chip><Chip active={filters.favourites} onClick={() => set({ favourites: !filters.favourites })}>Favourites only</Chip><Button size="sm" variant="ghost" onClick={() => setFilters(NO_FILTERS)}>Reset</Button></div>
@@ -155,20 +152,13 @@ function FilterPanel({ filters, setFilters }: { filters: Filters; setFilters: (f
   );
 }
 
-function UsageHint({ lookups = 1 }: { lookups?: number }) {
-  const u = useQuery({ queryKey: ["g-usage"], queryFn: () => api<any>("/api/google/usage"), staleTime: 15_000 });
-  const b = u.data?.buckets.find((x: any) => x.id === "places_search");
-  if (!b) return null;
-  return <span className="text-xs text-muted">{lookups} Google lookup{lookups > 1 ? "s" : ""} · {b.usedMonth}/{b.monthly} used this month</span>;
-}
-
 const TABS = [
   { id: "eat", label: "Eat", emoji: "🍜", categories: "restaurants", preset: undefined, sub: "Popular and well rated nearby" },
   { id: "see", label: "See", emoji: "🏛️", categories: "landmarks", preset: undefined, sub: "Landmarks and sights" },
   { id: "do", label: "Do", emoji: "🎡", categories: "markets", preset: undefined, sub: "Markets and local experiences" },
-  { id: "gems", label: "Hidden gems", emoji: "💎", categories: "restaurants", preset: "hidden_gems", sub: "Rated 4.5+ with a modest review count" },
-  { id: "cheap", label: "Cheap eats", emoji: "🥡", categories: "restaurants", preset: "cheap_eats", sub: "Price level $ or free" },
-  { id: "open", label: "Open now", emoji: "🟢", categories: "restaurants", preset: undefined, sub: "Open at this moment", open: true },
+  { id: "nature", label: "Nature", emoji: "🌳", categories: "parks", preset: undefined, sub: "Parks, gardens and green space" },
+  { id: "cheap", label: "Cheap eats", emoji: "🥡", categories: "restaurants", preset: "cheap_eats", sub: "Fast food and food courts (OpenStreetMap has no prices)" },
+  { id: "open", label: "Open now", emoji: "🟢", categories: "restaurants,cafes", preset: undefined, sub: "Only places whose opening hours are on the map", open: true },
 ] as const;
 
 function Suggestions() {
@@ -179,11 +169,11 @@ function Suggestions() {
   const items = q.data?.items ?? [];
   return (
     <section className="mt-8">
-      <div className="mb-3 flex flex-wrap items-end justify-between gap-2"><div><h2 className="text-2xl">Nearby suggestions</h2><p className="text-sm text-muted">{armed ? t.sub : "Loads on request so you stay in control of Google usage."}</p></div>{armed && <UsageHint />}</div>
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-2"><div><h2 className="text-2xl">Nearby suggestions</h2><p className="text-sm text-muted">{armed ? t.sub : "Loads when you ask, using free OpenStreetMap data."}</p></div></div>
       <div className="no-scrollbar mb-4 flex gap-2 overflow-x-auto">{TABS.map((x) => <Chip key={x.id} active={tab === x.id} onClick={() => { setTab(x.id); setArmed(true); }}><span aria-hidden>{x.emoji}</span>{x.label}</Chip>)}</div>
       {!armed ? (
-        <div className="rounded-3xl border border-dashed border-line bg-surface px-6 py-10 text-center"><p className="font-medium">See what&apos;s good around {loc.label}</p><p className="mx-auto mt-1 max-w-sm text-sm text-muted">Pick a tab above or press the button. Each tab uses one Google lookup, and results are remembered for 15 minutes.</p>
-          <Button className="mt-4" variant="primary" onClick={() => setArmed(true)}><Sparkles className="size-4" />Show suggestions</Button><div className="mt-2"><UsageHint /></div></div>
+        <div className="rounded-3xl border border-dashed border-line bg-surface px-6 py-10 text-center"><p className="font-medium">See what&apos;s good around {loc.label}</p><p className="mx-auto mt-1 max-w-sm text-sm text-muted">Pick a tab above or press the button. Results are remembered for 30 minutes.</p>
+          <Button className="mt-4" variant="primary" onClick={() => setArmed(true)}><Sparkles className="size-4" />Show suggestions</Button></div>
       ) : q.isLoading ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-72" />)}</div>
         : q.data?.error && !items.length ? <Notice>{q.data.error.message}</Notice>
         : items.length ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{items.slice(0, 8).map((i: any) => <PlaceCard key={i.googlePlaceId} place={fromDiscover(i)} />)}</div>

@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { haversineMeters } from "@/lib/geo";
 import { checkHours } from "@/lib/hours";
 import { CATEGORY_BY_ID } from "@/lib/categories";
-import { GoogleError, googleConfigured, nearbySearch, placeDetails, textSearch } from "@/lib/google";
+import { GeoError, geoEnabled, nearbySearch, placeDetails, textSearch } from "@/lib/osm";
 import { localParts, dateOnly } from "@/lib/time";
 import { discover } from "../discover";
 import { placeInclude, toDto, updatePlace, createPlace } from "../places";
@@ -18,7 +18,7 @@ export type ToolResult = { data: unknown; pending?: Pending };
 type Def = { name: string; description: string; schema: z.ZodType<any>; confirm?: boolean; run: (a: any, c: ToolCtx) => Promise<unknown>; summarise?: (a: any) => string };
 
 const mode = z.enum(["WALK", "DRIVE", "BICYCLE", "TRANSIT"]);
-const slim = (g: any) => ({ googlePlaceId: g.googlePlaceId, name: g.name, address: g.address, lat: g.lat, lng: g.lng, rating: g.rating ?? "unavailable", reviewCount: g.reviewCount ?? "unavailable", priceLevel: g.priceLevel ?? "unavailable", openNow: g.openNow ?? "unknown", summary: g.summary, source: "google-places" });
+const slim = (g: any) => ({ googlePlaceId: g.googlePlaceId, name: g.name, address: g.address, lat: g.lat, lng: g.lng, rating: g.rating ?? "unavailable", reviewCount: g.reviewCount ?? "unavailable", priceLevel: g.priceLevel ?? "unavailable", openNow: g.openNow ?? "unknown", summary: g.summary, source: "openstreetmap" });
 
 async function resolveTrip(userId: string, ref: { tripId?: string; tripName?: string }) {
   const t = ref.tripId ? await db.trip.findFirst({ where: { id: ref.tripId, userId } })
@@ -35,7 +35,7 @@ async function resolvePlace(userId: string, ref: { placeId?: string; googlePlace
 
 const TOOLS: Def[] = [
   {
-    name: "search_places", description: "Search Google Places by free text (e.g. 'ramen in Shinjuku'). Returns real Google data only.",
+    name: "search_places", description: "Search OpenStreetMap by free text (e.g. 'ramen in Shinjuku'). Returns real map data only; OpenStreetMap has NO ratings, review counts, prices or photos.",
     schema: z.object({ query: z.string(), near_lat: z.number().optional(), near_lng: z.number().optional(), radius_km: z.number().max(50).optional() }),
     async run(a, c) {
       const near = a.near_lat != null && a.near_lng != null ? { lat: a.near_lat as number, lng: a.near_lng as number } : c.location ?? undefined;
@@ -49,10 +49,10 @@ const TOOLS: Def[] = [
       const mine = await resolvePlace(c.userId, a);
       let g = null;
       const gid = a.googlePlaceId ?? mine?.googlePlaceId;
-      if (gid && googleConfigured()) { try { g = await placeDetails(gid); } catch { /* fall back to saved snapshot */ } }
-      if (!mine && !g) throw new Error("Place not found in your saved places or Google.");
+      if (gid && geoEnabled()) { try { g = await placeDetails(gid); } catch { /* fall back to saved snapshot */ } }
+      if (!mine && !g) throw new Error("Place not found in your saved places or OpenStreetMap.");
       const notes = mine ? await db.placeNote.findMany({ where: { placeId: mine.id }, take: 5, orderBy: { createdAt: "desc" } }) : [];
-      return { saved: mine ? { ...toDto(mine), notes: notes.map((n) => n.body) } : null, google: g ? { ...slim(g), weekdayText: g.weekdayText ?? "unavailable" } : "unavailable (not configured or lookup failed)" };
+      return { saved: mine ? { ...toDto(mine), notes: notes.map((n) => n.body) } : null, osm: g ? { ...slim(g), weekdayText: g.weekdayText ?? "unavailable" } : "unavailable (not configured or lookup failed)" };
     },
   },
   {
@@ -63,7 +63,7 @@ const TOOLS: Def[] = [
       if (lat == null || lng == null) throw new Error("No location: ask the user for a destination or coordinates.");
       const cats = a.category.split(",").filter((x: string) => CATEGORY_BY_ID[x]);
       const r = await discover(c.userId, { lat, lng, radiusM: a.radius_km * 1000, categories: cats.length ? cats : ["restaurants"], openNow: a.open_now, maxPrice: a.max_price_level, preset: a.preset, visited: a.exclude_visited ? "no" : undefined, limit: a.limit });
-      return { error: r.error, results: r.items.map((i) => ({ googlePlaceId: i.googlePlaceId, name: i.name, address: i.address, rating: i.rating ?? "unavailable", reviewCount: i.reviewCount ?? "unavailable", priceLevel: i.priceLevel ?? "unavailable", openNow: i.openNow ?? "unknown", distanceM: i.distanceM, routiqScore: i.score, scoreNote: "Routiq score (0-100) from rating quality, volume, proximity, price, hours and your history; not a Google rating.", alreadySaved: !!i.saved, visited: !!i.saved?.statuses.includes("VISITED"), source: "google-places" })) };
+      return { error: r.error, results: r.items.map((i) => ({ googlePlaceId: i.googlePlaceId, name: i.name, address: i.address, rating: i.rating ?? "unavailable", reviewCount: i.reviewCount ?? "unavailable", priceLevel: i.priceLevel ?? "unavailable", openNow: i.openNow ?? "unknown", distanceM: i.distanceM, routiqScore: i.score, scoreNote: "Routiq score (0-100) from rating quality, volume, proximity, price, hours and your history; not a Google rating.", alreadySaved: !!i.saved, visited: !!i.saved?.statuses.includes("VISITED"), source: "openstreetmap" })) };
     },
   },
   {
@@ -112,7 +112,7 @@ const TOOLS: Def[] = [
     },
   },
   {
-    name: "calculate_route", description: "Travel time/distance between two coordinates for each mode. 'source' says whether Google Routes or a straight-line estimate produced it.",
+    name: "calculate_route", description: "Travel time/distance between two coordinates for each mode. 'source' says whether OpenStreetMap routing or a straight-line estimate produced it.",
     schema: z.object({ from_lat: z.number(), from_lng: z.number(), to_lat: z.number(), to_lng: z.number(), modes: z.array(mode).default(["WALK", "TRANSIT", "DRIVE"]) }),
     async run(a) {
       return Promise.all(a.modes.map(async (m: any) => { const l = await legFor({ lat: a.from_lat, lng: a.from_lng }, { lat: a.to_lat, lng: a.to_lng }, m); return { mode: m, minutes: l.minutes, meters: l.meters, source: l.source, note: l.note }; }));
@@ -143,11 +143,11 @@ const TOOLS: Def[] = [
       const mine = await resolvePlace(c.userId, a);
       let periods: any = mine?.gOpeningHours ?? null; let weekdayText: string[] | undefined;
       const gid = a.googlePlaceId ?? mine?.googlePlaceId;
-      if (!periods && gid && googleConfigured()) { const g = await placeDetails(gid).catch(() => null); periods = g?.hours ?? null; weekdayText = g?.weekdayText; }
+      if (!periods && gid && geoEnabled()) { const g = await placeDetails(gid).catch(() => null); periods = g?.hours ?? null; weekdayText = g?.weekdayText; }
       const dow = new Date(a.date + "T12:00:00Z").getUTCDay(); const [h, m] = a.time.split(":").map(Number);
       const r = checkHours(periods, dow, h * 60 + m, h * 60 + m + a.duration_min);
       if (!r.known) return { status: "unknown", message: "Opening hours are not available for this place. Do not assume it is open." };
-      return { status: r.open ? "open" : r.fullyClosedThatDay ? "closed_all_day" : "closed_at_that_time", weekdayText, source: "google-places" };
+      return { status: r.open ? "open" : r.fullyClosedThatDay ? "closed_all_day" : "closed_at_that_time", weekdayText, source: "openstreetmap" };
     },
   },
   {
@@ -185,7 +185,7 @@ const TOOLS: Def[] = [
     name: "save_google_place", description: "Save a Google place (googlePlaceId from search results) into the user's places. Validated; flags duplicates instead of creating them.",
     schema: z.object({ googlePlaceId: z.string(), status: z.enum(["WANT_TO_VISIT", "VISITED", "FAVOURITE"]).default("WANT_TO_VISIT") }),
     async run(a, c) {
-      const { gToInput } = await import("../google-draft"); const g = await placeDetails(a.googlePlaceId);
+      const { gToInput } = await import("../geo-draft"); const g = await placeDetails(a.googlePlaceId);
       try { const r = await createPlace(c.userId, { ...gToInput(g), statuses: [a.status] }); return { saved: true, id: r.place.id, name: r.place.name }; }
       catch (e: any) { if (e?.status === 409) return { saved: false, reason: "already saved or possible duplicate", duplicates: e.extra?.duplicates }; throw e; }
     },
@@ -230,7 +230,7 @@ export async function runTool(name: string, rawArgs: unknown, ctx: ToolCtx): Pro
     }
     return { data: await def.run(parsed.data, ctx) };
   } catch (e) {
-    if (e instanceof GoogleError) return { data: { error: e.message, code: e.code } };
+    if (e instanceof GeoError) return { data: { error: e.message, code: e.code } };
     return { data: { error: e instanceof Error ? e.message : "Tool failed" } };
   }
 }

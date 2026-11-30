@@ -16,7 +16,7 @@ export type SchedStop = {
   arriveMin: number | null;
   durationMin: number;
   travelMode: Mode;
-  /** stored leg from previous stop, if known (e.g. from Google Routes) */
+  /** stored leg from previous stop, if known (e.g. from OSRM routing) */
   travelMin?: number | null;
   travelMeters?: number | null;
   travelSource?: string | null;

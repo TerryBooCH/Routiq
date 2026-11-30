@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { haversineMeters } from "@/lib/geo";
 import { CATEGORY_BY_ID, DISCOVERY_CATEGORIES } from "@/lib/categories";
-import { GoogleError, googleConfigured, nearbySearch, textSearch, type GPlace } from "@/lib/google";
+import { GeoError, geoEnabled, nearbySearch, textSearch, type GPlace } from "@/lib/osm";
 import { buildAffinity, DEFAULT_WEIGHTS, rankPlace, type Weights } from "@/lib/ranking";
 import { localParts } from "@/lib/time";
 import { openNow } from "@/lib/hours";
@@ -9,7 +9,7 @@ import { openNow } from "@/lib/hours";
 export type DiscoverParams = {
   lat: number; lng: number; radiusM: number; categories: string[]; q?: string;
   minRating?: number; minReviews?: number; maxPrice?: number; openNow?: boolean;
-  preset?: "hidden_gems" | "cheap_eats" | "popular";
+  preset?: "cheap_eats" | "popular";
   tag?: string; favouritesOnly?: boolean; visited?: "yes" | "no"; hideRejected?: boolean;
   sort?: "score" | "distance" | "rating" | "reviews"; limit?: number;
 };
@@ -27,30 +27,19 @@ async function affinityFor(userId: string) {
 export async function discover(userId: string, p: DiscoverParams) {
   const origin = { lat: p.lat, lng: p.lng };
   const weights = await getWeights(userId);
-  const out: { error?: { code: string; message: string }; items: any[]; weights: Weights; source: string } = { items: [], weights, source: "google-places" };
-  const cats = (p.categories.length ? p.categories : ["restaurants"]).map((id) => CATEGORY_BY_ID[id]).filter(Boolean);
+  const out: { error?: { code: string; message: string }; items: any[]; weights: Weights; source: string } = { items: [], weights, source: "openstreetmap" };
+  // preset "cheap_eats" = budget categories (fast food / food courts); OSM carries no price data, so nothing is inferred beyond that.
+  const catIds = p.preset === "cheap_eats" ? ["budget_food"] : p.categories.length ? p.categories : ["restaurants"];
   let raw: GPlace[] = [];
-  const maxPrice = Math.min(...[p.maxPrice ?? 4, ...cats.map((c) => c.maxPrice ?? 4)]);
 
-  if (!googleConfigured()) {
-    out.error = { code: "not_configured", message: "Google Places is not configured (GOOGLE_MAPS_SERVER_KEY). Showing your saved places only." };
+  if (!geoEnabled()) {
+    out.error = { code: "not_configured", message: "Online place lookup is switched off on this server (GEO_DISABLED). Showing your saved places only." };
   } else {
     try {
-      const jobs: Promise<GPlace[]>[] = [];
-      if (p.q) jobs.push(textSearch(p.q, { center: origin, radiusM: p.radiusM, openNow: p.openNow, minRating: p.minRating }));
-      else for (const c of cats) {
-        if (c.types) jobs.push(nearbySearch(origin, p.radiusM, c.types, { rank: "POPULARITY" }));
-        else if (c.text) jobs.push(textSearch(c.text, { center: origin, radiusM: p.radiusM, openNow: p.openNow, minRating: p.minRating }));
-      }
-      const results = await Promise.allSettled(jobs);
-      const failures = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
-      raw = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
-      if (failures.length === results.length && failures.length) {
-        const e = failures[0].reason;
-        out.error = e instanceof GoogleError ? { code: e.code, message: e.message } : { code: "upstream", message: "Google Maps request failed." };
-      }
+      // ONE Overpass request covers every selected category.
+      raw = p.q ? await textSearch(p.q, { center: origin, radiusM: p.radiusM, openNow: p.openNow }) : await nearbySearch(origin, p.radiusM, catIds.filter((id) => CATEGORY_BY_ID[id]), { max: 80 });
     } catch (e) {
-      out.error = e instanceof GoogleError ? { code: e.code, message: e.message } : { code: "upstream", message: "Google Maps request failed." };
+      out.error = e instanceof GeoError ? { code: e.code, message: e.message } : { code: "upstream", message: "OpenStreetMap lookup failed." };
     }
   }
 
@@ -68,45 +57,39 @@ export async function discover(userId: string, p: DiscoverParams) {
     const m = mineBy.get(g.googlePlaceId);
     const userTags = m?.tags.map((t) => t.tag.name) ?? [];
     const r = rankPlace({
-      rating: g.rating, reviewCount: g.reviewCount, priceLevel: g.priceLevel, location: g, openNow: g.openNow, types: g.types,
+      rating: g.rating, reviewCount: g.reviewCount, priceLevel: g.priceLevel, notable: g.notable, location: g, openNow: g.openNow, types: g.types,
       userTags, statuses: m?.statuses, personalRating: m?.personalRating,
     }, { origin, radiusMeters: p.radiusM, affinity, now }, weights);
     return {
       googlePlaceId: g.googlePlaceId, name: g.name, address: g.address, lat: g.lat, lng: g.lng, rating: g.rating ?? null, reviewCount: g.reviewCount ?? null,
       priceLevel: g.priceLevel ?? null, openNow: g.openNow, types: g.types, primaryType: g.primaryType ?? null, summary: g.summary ?? null,
-      photoUrl: g.photoName ? `/api/google/photo?name=${encodeURIComponent(g.photoName)}` : null, distanceM: Math.round(d), website: g.website ?? null,
+      photoUrl: null, notable: !!g.notable, cuisine: g.cuisine ?? null, rawHours: g.rawHours ?? null, distanceM: Math.round(d), website: g.website ?? null,
       score: r.score, factors: r.factors, excluded: r.excluded,
       saved: m ? { id: m.id, statuses: m.statuses, tags: userTags, personalRating: m.personalRating } : null,
-      source: "google" as const,
+      source: "osm" as const,
     };
   });
 
   // filters
   items = items.filter((i) => i.distanceM <= p.radiusM * 1.02);
   if (p.hideRejected !== false) items = items.filter((i) => !i.excluded);
-  if (p.minRating) items = items.filter((i) => i.rating != null && i.rating >= p.minRating!);
-  if (p.minReviews) items = items.filter((i) => (i.reviewCount ?? 0) >= p.minReviews!);
-  if (maxPrice < 4) items = items.filter((i) => i.priceLevel == null || i.priceLevel <= maxPrice);
+  // (rating / review / price filters don't exist for OpenStreetMap data and are intentionally ignored)
   if (p.openNow) items = items.filter((i) => i.openNow === true);
   if (p.tag) items = items.filter((i) => i.saved?.tags.some((t) => t.toLowerCase() === p.tag!.toLowerCase()));
   if (p.favouritesOnly) items = items.filter((i) => i.saved?.statuses.includes("FAVOURITE"));
   if (p.visited === "yes") items = items.filter((i) => i.saved?.statuses.includes("VISITED"));
   if (p.visited === "no") items = items.filter((i) => !i.saved?.statuses.includes("VISITED"));
-  // presets derive from Google metrics only; they are labelled as derived in the UI
-  if (p.preset === "hidden_gems") items = items.filter((i) => i.rating != null && i.rating >= 4.5 && i.reviewCount != null && i.reviewCount >= 15 && i.reviewCount <= 800);
-  if (p.preset === "cheap_eats") items = items.filter((i) => i.priceLevel != null && i.priceLevel <= 1);
-
   const sort = p.sort ?? "score";
   items.sort((a, b) =>
     sort === "distance" ? a.distanceM - b.distanceM
-    : sort === "rating" ? (b.rating ?? 0) - (a.rating ?? 0)
-    : sort === "reviews" ? (b.reviewCount ?? 0) - (a.reviewCount ?? 0)
+    : sort === "rating" ? Number(b.notable) - Number(a.notable)
+    : sort === "reviews" ? Number(b.notable) - Number(a.notable)
     : b.score - a.score);
   out.items = items.slice(0, p.limit ?? 30);
   return out;
 }
 
-/** Saved places near a point — works without any Google access. */
+/** Saved places near a point — works fully offline. */
 export async function savedNearby(userId: string, lat: number, lng: number, radiusM: number, limit = 30) {
   const rows = await db.$queryRaw<{ id: string; d: number }[]>`
     SELECT id, ST_Distance(geog, ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography) AS d FROM "Place"

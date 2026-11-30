@@ -27,7 +27,7 @@ export function LocationDialog({ open, onClose }: { open: boolean; onClose: () =
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false); const [coords, setCoords] = useState(""); const [custom, setCustom] = useState("");
   async function pickCity(label: string) {
     setBusy(true); setErr("");
-    try { const g = await api(`/api/google/geocode?q=${encodeURIComponent(label)}`); setLoc({ lat: g.lat, lng: g.lng, label: label.split(",")[0], source: "city" }); onClose(); }
+    try { const g = await api(`/api/geo/geocode?q=${encodeURIComponent(label)}`); setLoc({ lat: g.lat, lng: g.lng, label: label.split(",")[0], source: "city" }); onClose(); }
     catch (e) { setErr((e as Error).message); }
     setBusy(false);
   }
@@ -40,7 +40,7 @@ export function LocationDialog({ open, onClose }: { open: boolean; onClose: () =
           <Button onClick={useHome}><Home className="size-4" />Use home location</Button>
         </div>
         {gpsError && <Notice>{gpsError}</Notice>}
-        <Field label="Search a city or country" hint="Press Enter — one Google geocoding lookup (results are remembered).">
+        <Field label="Search a city or country" hint="Press Enter — one free OpenStreetMap lookup (results are remembered).">
           <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (q.trim().length > 1) pickCity(q.trim()); }}><div className="relative flex-1"><Search className="absolute left-3 top-3 size-4 text-muted" /><Input className="pl-9" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Kyoto, Lisbon, Sydney…" aria-label="Search destination" /></div><Button type="submit" loading={busy} disabled={q.trim().length < 2}>Go</Button></form>
         </Field>
         {err && <Notice>{err} <span className="text-muted">You can still enter coordinates below.</span></Notice>}

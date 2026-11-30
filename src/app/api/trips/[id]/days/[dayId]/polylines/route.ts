@@ -1,12 +1,12 @@
 import { route } from "@/lib/api";
 import { loadDay } from "@/server/trips";
-import { computeRoute, googleConfigured } from "@/lib/google";
+import { computeRoute, geoEnabled } from "@/lib/osm";
 import type { Mode } from "@/lib/geo";
 
-// Road/transit geometry for the map. Only available when Google Routes is configured; the UI falls back to straight connectors.
+// Road/transit geometry for the map. Uses the free OSRM router; the UI falls back to straight connectors. Transit has no geometry.
 export const GET = route<{ id: string; dayId: string }>(async ({ user, params }) => {
   const { day } = await loadDay(user.id, params.id, params.dayId);
-  if (!googleConfigured()) return { available: false, legs: [] };
+  if (!geoEnabled()) return { available: false, legs: [] };
   const legs: { toStopId: string; mode: string; polyline: string | null }[] = [];
   for (let i = 1; i < day.stops.length; i++) {
     const a = day.stops[i - 1].place, b = day.stops[i].place;

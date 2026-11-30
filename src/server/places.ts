@@ -28,7 +28,7 @@ export const placeInput = z.object({
   countryCode: z.string().length(2).nullish(),
   country: z.string().nullish(),
   city: z.string().nullish(),
-  // Google-sourced snapshot (only fields that may be cached)
+  // External place-data snapshot (OpenStreetMap; fields are optional and never invented)
   googlePlaceId: z.string().max(300).nullish(),
   gRating: z.number().min(0).max(5).nullish(),
   gReviewCount: z.number().int().min(0).nullish(),
@@ -62,7 +62,7 @@ export type PlaceDto = ReturnType<typeof toDto>;
 
 export type DupMatch = { id: string; name: string; address: string | null; reasons: string[]; distanceM?: number };
 
-/** Duplicate detection: 1) Google Place ID 2) coordinates 3) normalised name 4) address. */
+/** Duplicate detection: 1) external place ID (OpenStreetMap) 2) coordinates 3) normalised name 4) address. */
 export async function findDuplicates(userId: string, c: { googlePlaceId?: string | null; lat: number; lng: number; name: string; address?: string | null }, excludeId?: string): Promise<DupMatch[]> {
   const found = new Map<string, DupMatch>();
   const add = (id: string, name: string, address: string | null, reason: string, distanceM?: number) => {
@@ -74,7 +74,7 @@ export async function findDuplicates(userId: string, c: { googlePlaceId?: string
   };
   if (c.googlePlaceId) {
     const r = await db.place.findFirst({ where: { userId, googlePlaceId: c.googlePlaceId }, select: { id: true, name: true, address: true } });
-    if (r) add(r.id, r.name, r.address, "Same Google Place ID");
+    if (r) add(r.id, r.name, r.address, "Same map place ID");
   }
   const near = await db.$queryRaw<{ id: string; name: string; address: string | null; d: number }[]>`
     SELECT id, name, address, ST_Distance(geog, ST_SetSRID(ST_MakePoint(${c.lng}, ${c.lat}), 4326)::geography) AS d
