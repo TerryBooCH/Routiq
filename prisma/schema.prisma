@@ -1,0 +1,525 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [postgis]
+}
+
+enum PlaceStatus {
+  WANT_TO_VISIT
+  PLANNED
+  VISITED
+  FAVOURITE
+  REJECTED
+}
+
+enum TripStatus {
+  PLANNING
+  UPCOMING
+  ONGOING
+  COMPLETED
+  ARCHIVED
+}
+
+enum PlanMode {
+  MAX_COVERAGE
+  BALANCED
+}
+
+enum TravelMode {
+  WALK
+  DRIVE
+  BICYCLE
+  TRANSIT
+}
+
+enum ExpenseCategory {
+  FLIGHT
+  ACCOMMODATION
+  FOOD
+  TRANSPORT
+  ATTRACTION
+  SHOPPING
+  OTHER
+}
+
+enum DataOrigin {
+  USER
+  GOOGLE
+  IMPORT
+  DEMO
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  homeCurrency String   @default("SGD")
+  isDemo       Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  places        Place[]
+  categories    PlaceCategory[]
+  tags          Tag[]
+  collections   Collection[]
+  trips         Trip[]
+  visits        Visit[]
+  expenses      TravelExpense[]
+  journal       JournalEntry[]
+  conversations AiConversation[]
+  preferences   TravelPreference?
+  countries     Country[]
+  exchangeRates ExchangeRate[]
+}
+
+model Country {
+  id        String  @id @default(cuid())
+  userId    String
+  code      String // ISO-3166 alpha-2
+  name      String
+  notes     String?
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cities    City[]
+  places    Place[]
+  trips     Trip[]
+
+  @@unique([userId, code])
+}
+
+model City {
+  id        String   @id @default(cuid())
+  userId    String
+  countryId String
+  name      String
+  lat       Float?
+  lng       Float?
+  timezone  String?
+  country   Country  @relation(fields: [countryId], references: [id], onDelete: Cascade)
+  places    Place[]
+
+  @@unique([countryId, name])
+  @@index([userId])
+}
+
+model PlaceCategory {
+  id     String  @id @default(cuid())
+  userId String
+  name   String
+  color  String  @default("#c2410c")
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  places Place[]
+
+  @@unique([userId, name])
+}
+
+// Place = the user's unified record. Google-sourced fields are kept separate from personal fields.
+model Place {
+  id         String   @id @default(cuid())
+  userId     String
+  origin     DataOrigin @default(USER)
+  // --- core / user-owned
+  name       String
+  normName   String
+  address    String?
+  lat        Float
+  lng        Float
+  geog       Unsupported("geography(Point,4326)")?
+  timezone   String?
+  categoryId String?
+  cityId     String?
+  countryId  String?
+  statuses   PlaceStatus[]
+  personalRating Int?
+  priority   Int      @default(3)
+  visitMinutes Int    @default(60)
+  estCost    Float?
+  costCurrency String?
+  website    String?
+  socialRefs String[]  @default([])
+  // --- google-sourced (cacheable fields only; no reviews/photos stored)
+  googlePlaceId String?
+  gRating       Float?
+  gReviewCount  Int?
+  gPriceLevel   Int?
+  gTypes        String[] @default([])
+  gOpeningHours Json?   // weekly periods from Places API
+  gFetchedAt    DateTime?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category   PlaceCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  city       City?     @relation(fields: [cityId], references: [id], onDelete: SetNull)
+  country    Country?  @relation(fields: [countryId], references: [id], onDelete: SetNull)
+  tags       PlaceTag[]
+  collections CollectionPlace[]
+  visits     Visit[]
+  stops      ItineraryStop[]
+  notes      PlaceNote[]
+  photos     PlacePhoto[]
+
+  @@unique([userId, googlePlaceId])
+  @@index([userId, normName])
+  @@index([userId, countryId])
+  @@index([googlePlaceId])
+}
+
+model PlacePhoto {
+  id      String @id @default(cuid())
+  placeId String
+  file    String
+  caption String?
+  place   Place  @relation(fields: [placeId], references: [id], onDelete: Cascade)
+}
+
+model PlaceNote {
+  id        String   @id @default(cuid())
+  placeId   String
+  body      String
+  createdAt DateTime @default(now())
+  place     Place    @relation(fields: [placeId], references: [id], onDelete: Cascade)
+}
+
+model Tag {
+  id     String     @id @default(cuid())
+  userId String
+  name   String
+  user   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  places PlaceTag[]
+
+  @@unique([userId, name])
+}
+
+model PlaceTag {
+  placeId String
+  tagId   String
+  place   Place  @relation(fields: [placeId], references: [id], onDelete: Cascade)
+  tag     Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([placeId, tagId])
+  @@index([tagId])
+}
+
+model Collection {
+  id          String   @id @default(cuid())
+  userId      String
+  name        String
+  description String?
+  coverImage  String?
+  notes       String?
+  tags        String[] @default([])
+  isDemo      Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  places      CollectionPlace[]
+
+  @@index([userId])
+}
+
+model CollectionPlace {
+  collectionId String
+  placeId      String
+  position     Int      @default(0)
+  addedAt      DateTime @default(now())
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  place        Place      @relation(fields: [placeId], references: [id], onDelete: Cascade)
+
+  @@id([collectionId, placeId])
+}
+
+model Visit {
+  id         String   @id @default(cuid())
+  userId     String
+  placeId    String
+  tripId     String?
+  visitedAt  DateTime
+  rating     Int?
+  experience String?
+  companions String[] @default([])
+  tags       String[] @default([])
+  spend      Float?
+  currency   String?
+  highlights String?
+  remember   String?
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  place      Place    @relation(fields: [placeId], references: [id], onDelete: Cascade)
+  trip       Trip?    @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  photos     VisitPhoto[]
+
+  @@index([userId, visitedAt])
+  @@index([placeId])
+}
+
+model VisitPhoto {
+  id      String @id @default(cuid())
+  visitId String
+  file    String
+  caption String?
+  visit   Visit  @relation(fields: [visitId], references: [id], onDelete: Cascade)
+}
+
+model JournalEntry {
+  id        String   @id @default(cuid())
+  userId    String
+  tripId    String?
+  placeId   String?
+  countryCode String?
+  title     String
+  body      String
+  entryDate DateTime
+  tags      String[] @default([])
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  trip      Trip?    @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  photos    JournalPhoto[]
+
+  @@index([userId, entryDate])
+}
+
+model JournalPhoto {
+  id      String @id @default(cuid())
+  entryId String
+  file    String
+  caption String?
+  entry   JournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+}
+
+model Trip {
+  id         String     @id @default(cuid())
+  userId     String
+  name       String
+  countryId  String?
+  cities     String[]   @default([])
+  startDate  DateTime   @db.Date
+  endDate    DateTime   @db.Date
+  travellers Int        @default(1)
+  budget     Float?
+  currency   String     @default("SGD")
+  timezone   String     @default("UTC")
+  transportNotes String?
+  notes      String?
+  coverImage String?
+  status     TripStatus @default(PLANNING)
+  mode       PlanMode   @default(MAX_COVERAGE)
+  isDemo     Boolean    @default(false)
+  createdAt  DateTime   @default(now())
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  country    Country?   @relation(fields: [countryId], references: [id], onDelete: SetNull)
+  days       TripDay[]
+  expenses   TravelExpense[]
+  accommodations Accommodation[]
+  flights    Flight[]
+  transports TransportBooking[]
+  reservations Reservation[]
+  packing    PackingItem[]
+  visits     Visit[]
+  journal    JournalEntry[]
+
+  @@index([userId, startDate])
+}
+
+model TripDay {
+  id      String @id @default(cuid())
+  tripId  String
+  date    DateTime @db.Date
+  dayNo   Int
+  notes   String?
+  trip    Trip   @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  stops   ItineraryStop[]
+
+  @@unique([tripId, dayNo])
+}
+
+model ItineraryStop {
+  id        String   @id @default(cuid())
+  dayId     String
+  placeId   String?
+  title     String?  // for meal breaks / free blocks without a place
+  kind      String   @default("PLACE") // PLACE | MEAL | FREE
+  position  Int
+  arriveAt  DateTime? // UTC
+  durationMin Int    @default(60)
+  travelMode TravelMode @default(WALK)
+  travelMinFromPrev Int?
+  travelMetersFromPrev Int?
+  travelSource String? // 'google-routes' | 'haversine-estimate' | 'manual'
+  legFromStopId String? // which previous stop the stored leg was computed from
+  legMode TravelMode?
+  priority  Int      @default(3)
+  confirmed Boolean  @default(false)
+  notes     String?
+  booking   String?
+  bookingRequired Boolean @default(false)
+  overrides String[] @default([]) // acknowledged validation codes
+  day       TripDay  @relation(fields: [dayId], references: [id], onDelete: Cascade)
+  place     Place?   @relation(fields: [placeId], references: [id], onDelete: SetNull)
+  expenses  TravelExpense[]
+
+  @@index([dayId, position])
+}
+
+model ItinerarySegment {
+  id        String @id @default(cuid())
+  fromStopId String
+  toStopId   String
+  mode      TravelMode
+  meters    Int?
+  seconds   Int?
+  polyline  String?
+  source    String?
+
+  @@unique([fromStopId, toStopId, mode])
+}
+
+model TravelExpense {
+  id         String   @id @default(cuid())
+  userId     String
+  tripId     String?
+  stopId     String?
+  category   ExpenseCategory
+  description String
+  amount     Float
+  currency   String
+  // conversion captured at the time of entry; never recomputed
+  fxRate     Float    @default(1)
+  fxRateDate DateTime @default(now())
+  fxSource   String   @default("manual")
+  amountHome Float
+  homeCurrency String @default("SGD")
+  spentOn    DateTime @db.Date
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  trip       Trip?    @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  stop       ItineraryStop? @relation(fields: [stopId], references: [id], onDelete: SetNull)
+
+  @@index([userId, spentOn])
+  @@index([tripId])
+}
+
+model ExchangeRate {
+  id       String   @id @default(cuid())
+  userId   String
+  base     String
+  quote    String
+  rate     Float
+  asOf     DateTime @default(now())
+  source   String   @default("manual")
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, base, quote, asOf])
+}
+
+model TravelPreference {
+  userId   String @id
+  weights  Json?  // ranking weights override
+  mode     PlanMode @default(MAX_COVERAGE)
+  dayStart String @default("08:00")
+  dayEnd   String @default("21:00")
+  defaultRadiusKm Int @default(5)
+  homeLat  Float?
+  homeLng  Float?
+  homeLabel String?
+  dashboard Json?
+  aiProvider String?
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Accommodation {
+  id       String @id @default(cuid())
+  tripId   String
+  name     String
+  address  String?
+  checkIn  DateTime?
+  checkOut DateTime?
+  reference String?
+  url      String?
+  cost     Float?
+  currency String?
+  notes    String?
+  trip     Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+}
+
+model Flight {
+  id       String @id @default(cuid())
+  tripId   String
+  airline  String?
+  number   String?
+  origin   String
+  destination String
+  departAt DateTime?
+  arriveAt DateTime?
+  reference String?
+  url      String?
+  notes    String?
+  trip     Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+}
+
+model TransportBooking {
+  id       String @id @default(cuid())
+  tripId   String
+  type     String
+  provider String?
+  origin   String?
+  destination String?
+  departAt DateTime?
+  reference String?
+  url      String?
+  notes    String?
+  trip     Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+}
+
+model Reservation {
+  id       String @id @default(cuid())
+  tripId   String
+  title    String
+  at       DateTime?
+  reference String?
+  url      String?
+  notes    String?
+  trip     Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+}
+
+model PackingItem {
+  id      String  @id @default(cuid())
+  tripId  String
+  label   String
+  kind    String  @default("PACKING") // PACKING | CHECKLIST | DOCUMENT | EMERGENCY
+  done    Boolean @default(false)
+  notes   String?
+  trip    Trip    @relation(fields: [tripId], references: [id], onDelete: Cascade)
+}
+
+model AiConversation {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String   @default("New conversation")
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages  AiMessage[]
+
+  @@index([userId, createdAt])
+}
+
+model AiMessage {
+  id        String   @id @default(cuid())
+  convId    String
+  role      String
+  content   String
+  data      Json?
+  createdAt DateTime @default(now())
+  conv      AiConversation @relation(fields: [convId], references: [id], onDelete: Cascade)
+
+  @@index([convId, createdAt])
+}
+
+model RateLimit {
+  key     String   @id
+  count   Int
+  resetAt DateTime
+}
