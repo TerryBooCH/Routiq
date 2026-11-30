@@ -23,11 +23,11 @@ RUN useradd --system --uid 1001 --create-home routiq && mkdir -p /data/uploads &
 COPY --from=build --chown=routiq /app/.next/standalone ./
 COPY --from=build --chown=routiq /app/.next/static ./.next/static
 COPY --from=build --chown=routiq /app/public ./public
-# Prisma CLI + schema + migrations for `migrate deploy` at start-up
+# Prisma CLI (with all of its own dependencies) in an isolated folder, used only for `migrate deploy` at start-up
 COPY --from=build --chown=routiq /app/prisma ./prisma
-COPY --from=build --chown=routiq /app/node_modules/prisma ./node_modules/prisma
-COPY --from=build --chown=routiq /app/node_modules/@prisma ./node_modules/@prisma
+RUN mkdir /prisma-cli && cd /prisma-cli && npm init -y > /dev/null && npm install --no-audit --no-fund prisma@6.19.3 && chown -R routiq /prisma-cli
 COPY --from=build --chown=routiq /app/node_modules/.prisma ./node_modules/.prisma
+COPY --from=build --chown=routiq /app/node_modules/@prisma ./node_modules/@prisma
 COPY --chown=routiq deploy/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 USER routiq
