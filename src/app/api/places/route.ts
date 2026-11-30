@@ -11,7 +11,7 @@ const qs = z.object({
   lat: z.coerce.number().optional(), lng: z.coerce.number().optional(), radiusKm: z.coerce.number().optional(),
   sort: z.enum(["recent", "name", "distance", "rating"]).default("recent"),
   page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(40),
-  visited: z.enum(["yes", "no"]).optional(),
+  visited: z.enum(["yes", "no"]).optional(), gid: z.string().optional(),
 });
 
 export const GET = route(async ({ req, user }) => {
@@ -29,6 +29,7 @@ export const GET = route(async ({ req, user }) => {
   if (f.tag) for (const t of f.tag.split(",")) and.push({ tags: { some: { tag: { name: t } } } });
   if (f.country) and.push({ country: { code: f.country.toUpperCase() } });
   if (f.city) and.push({ city: { name: f.city } });
+  if (f.gid) and.push({ googlePlaceId: f.gid });
   if (f.collection) and.push({ collections: { some: { collectionId: f.collection } } });
   where.AND = and;
 
