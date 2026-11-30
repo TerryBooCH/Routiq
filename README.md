@@ -87,6 +87,13 @@ Compliance: Routiq requests only needed field masks, caches responses in memory 
 
 Google Maps *Saved Places* cannot be synchronised through any public API. Export them from [Google Takeout](https://takeout.google.com) and use **My Places → Import** (supports the Takeout GeoJSON/CSV, JSON arrays and simple CSV).
 
+### Spending guard (read this if you don't want to be charged)
+Routiq counts every billable Google call in Postgres **before** making it and refuses once a limit is reached. Defaults sit at roughly 60% of Google's free monthly allowance and **cannot be raised above 90%** of it (Essentials 10,000, Pro 5,000, Enterprise 1,000 free calls per SKU per month at the time of writing — Google can change this). See **Settings → Google usage & spending guard** for live counters, per-API limits and a "Pause all Google calls" switch; a usage chip in the top bar shows the highest percentage used.
+
+How cost is kept down: nothing calls Google just by opening a page (suggestions, road lines and travel-time refinement are on request); Google search and city lookup run on Enter, not while typing; results are cached in memory for 15 minutes; photos are **off** (`GOOGLE_PHOTOS=true` turns them on); field masks exclude photos, editorial summaries and websites; routing is not traffic-aware; sample data and AI-accepted trips use free estimates.
+
+**The ledger only sees traffic through Routiq.** For a hard stop on Google's side, also set a per-day request quota for each enabled API (Cloud Console → APIs & Services → the API → *Quotas & System Limits*) and restrict your keys. Budget alerts only email you; quotas actually refuse requests. Use two keys: the browser key is public by design, so restrict it to your site's address and to Maps JavaScript API only.
+
 ### AI provider
 Set one provider:
 

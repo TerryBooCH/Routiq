@@ -13,7 +13,7 @@ export const Button = forwardRef<HTMLButtonElement, BtnProps>(function Button({ 
     ghost: "hover:bg-surface2",
     danger: "bg-bad text-white hover:brightness-110",
   }[variant];
-  const s = { sm: "h-8 px-3 text-[13px] gap-1.5", md: "h-10 px-4 text-sm gap-2", icon: "h-9 w-9" }[size];
+  const s = { sm: "h-9 px-3.5 text-[13px] gap-1.5", md: "h-11 px-5 text-sm gap-2", icon: "h-10 w-10" }[size];
   return (
     <button ref={ref} disabled={disabled || loading} {...p}
       className={cn("inline-flex items-center justify-center rounded-xl font-medium transition active:scale-[.98] disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap", v, s, className)}>
@@ -23,9 +23,9 @@ export const Button = forwardRef<HTMLButtonElement, BtnProps>(function Button({ 
 });
 
 /* ---------- Inputs ---------- */
-const field = "w-full rounded-xl border border-line bg-surface px-3 text-sm placeholder:text-muted/70 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20";
+const field = "w-full rounded-xl border border-line bg-surface px-3.5 text-sm placeholder:text-muted/70 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20";
 export const Input = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(function Input({ className, ...p }, ref) {
-  return <input ref={ref} {...p} className={cn(field, "h-10", className)} />;
+  return <input ref={ref} {...p} className={cn(field, "h-11", className)} />;
 });
 export const Textarea = forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(function Textarea({ className, ...p }, ref) {
   return <textarea ref={ref} {...p} className={cn(field, "py-2 min-h-20", className)} />;
@@ -33,8 +33,8 @@ export const Textarea = forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttrib
 export const Select = forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<HTMLSelectElement>>(function Select({ className, children, ...p }, ref) {
   return (
     <div className="relative">
-      <select ref={ref} {...p} className={cn(field, "h-10 appearance-none pr-8", className)}>{children}</select>
-      <ChevronDown className="pointer-events-none absolute right-2.5 top-3 size-4 text-muted" />
+      <select ref={ref} {...p} className={cn(field, "h-11 appearance-none pr-8", className)}>{children}</select>
+      <ChevronDown className="pointer-events-none absolute right-3 top-3.5 size-4 text-muted" />
     </div>
   );
 });
@@ -57,7 +57,7 @@ export function Badge({ children, tone = "neutral", className, style }: { childr
 export function Chip({ active, onClick, children, className }: { active?: boolean; onClick?: () => void; children: React.ReactNode; className?: string }) {
   return (
     <button type="button" onClick={onClick} aria-pressed={active}
-      className={cn("inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[13px] font-medium transition", active ? "border-navy bg-navy text-white dark:border-accent dark:bg-accent dark:text-accentink" : "border-line bg-surface hover:bg-surface2", className)}>
+      className={cn("inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-[13px] font-medium transition", active ? "border-navy bg-navy text-white dark:border-accent dark:bg-accent dark:text-accentink" : "border-line bg-surface hover:bg-surface2", className)}>
       {children}
     </button>
   );

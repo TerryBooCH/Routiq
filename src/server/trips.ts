@@ -93,8 +93,8 @@ export async function dayCtx(userId: string, tripMode: "MAX_COVERAGE" | "BALANCE
 }
 
 /** Fetch (or estimate) the leg between two places. Never throws: falls back to a labelled estimate. */
-export async function legFor(from: { lat: number; lng: number }, to: { lat: number; lng: number }, mode: Mode, departAt?: Date) {
-  if (googleConfigured()) {
+export async function legFor(from: { lat: number; lng: number }, to: { lat: number; lng: number }, mode: Mode, departAt?: Date, offline = false) {
+  if (googleConfigured() && !offline) {
     try {
       const r = await computeRoute(from, to, mode, departAt);
       return { minutes: Math.max(1, Math.round(r.seconds / 60)), meters: r.meters, source: "google-routes" as const, note: undefined as string | undefined };
@@ -111,7 +111,7 @@ export async function legFor(from: { lat: number; lng: number }, to: { lat: numb
  * Recomputes missing/stale travel legs for the day and persists the deterministic schedule.
  * Pinned (confirmed) stops keep their arrival times; others are flowed from the previous departure.
  */
-export async function refreshDay(userId: string, tripId: string, dayId: string, opts: { forceLegs?: string[] } = {}) {
+export async function refreshDay(userId: string, tripId: string, dayId: string, opts: { forceLegs?: string[]; offline?: boolean } = {}) {
   const { trip, day } = await loadDay(userId, tripId, dayId);
   const date = dateOnly(day.date);
   const ctx = await dayCtx(userId, trip.mode, date, trip.timezone);
@@ -124,7 +124,7 @@ export async function refreshDay(userId: string, tripId: string, dayId: string, 
     const stale = s.legFromStopId !== prev.id || s.legMode !== s.travelMode || opts.forceLegs?.includes(s.id) || s.travelMinFromPrev == null;
     if (!stale || (s.travelSource === "manual" && s.legFromStopId === prev.id && !opts.forceLegs?.includes(s.id))) continue;
     const dep = s.arriveAt ?? localToUtc(date, ctx.dayStartMin, trip.timezone);
-    const leg = await legFor(prev.place, s.place, s.travelMode as Mode, dep);
+    const leg = await legFor(prev.place, s.place, s.travelMode as Mode, dep, opts.offline);
     if (leg.note) notes.push(leg.note);
     const upd = await db.itineraryStop.update({ where: { id: s.id }, data: { travelMinFromPrev: leg.minutes, travelMetersFromPrev: leg.meters, travelSource: leg.source, legFromStopId: prev.id, legMode: s.travelMode } });
     Object.assign(s, upd);
@@ -185,7 +185,7 @@ export async function buildTripView(userId: string, id: string) {
 export async function addStop(userId: string, tripId: string, dayId: string, i: {
   placeId?: string | null; kind?: "PLACE" | "MEAL" | "FREE"; title?: string | null; durationMin?: number; travelMode?: TravelMode; priority?: number;
   arriveMin?: number | null; notes?: string | null; position?: number; bookingRequired?: boolean; booking?: string | null;
-}) {
+}, opts: { offline?: boolean } = {}) {
   const { trip, day } = await loadDay(userId, tripId, dayId);
   const kind = i.kind ?? (i.placeId ? "PLACE" : "FREE");
   let place = null;
@@ -210,7 +210,7 @@ export async function addStop(userId: string, tripId: string, dayId: string, i: 
   if (place && !place.statuses.includes("PLANNED") && !place.statuses.includes("VISITED")) {
     await db.place.update({ where: { id: place.id }, data: { statuses: { set: [...place.statuses.filter((s) => s !== "WANT_TO_VISIT"), "PLANNED"] } } });
   }
-  const r = await refreshDay(userId, tripId, dayId);
+  const r = await refreshDay(userId, tripId, dayId, { offline: opts.offline });
   return { stopId: stop.id, routingNotes: r.notes };
 }
 

@@ -71,6 +71,17 @@ Last verified run (local, production build, real PostgreSQL 16 + PostGIS 3.4):
 * **Preparation** ✅ flights, stays, transport, reservations, packing/to-do/documents/emergency checklists, templates.
 * **Sample data** ✅ SG/JP/AU/IN places, collections, 3 trips, itinerary, visits, expenses, journal; flagged `DEMO`, excluded from stats/map by default, one-click removal (tested). Sample places deliberately carry **no ratings/review counts** and illustrative opening hours (noted in each place).
 
+## Google spending guard (added later)
+
+| Item | Status |
+|---|---|
+| Ledger with daily + monthly limits per API, atomic under concurrency, blocked-call counter | ✅ unit + API tested (stubbed fetch, no real Google calls) |
+| Limits clamped server-side to 90% of Google's published free tier; master "pause" switch | ✅ |
+| Blocked calls never reach `fetch` (verified by test) | ✅ |
+| Page loads never call Google; suggestions/road lines/refine are on request; search on Enter; photos off; minimal field masks | ✅ |
+| Google's free-tier numbers and field-mask→SKU mapping | 🟡 taken from Google's pricing/SKU pages at the time of writing; Google may change them, and basic-vs-traffic/transit Routes tiers were not stated, so Routes limits assume the worst case |
+| Hard stop inside Google | ⛔ not something Routiq can do — you must set quotas in Cloud Console (README) |
+
 ## Known limitations / gaps (please read)
 
 1. **Credentials never exercised:** Google Maps Platform and every LLM provider (see above).

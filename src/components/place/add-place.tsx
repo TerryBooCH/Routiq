@@ -88,30 +88,29 @@ export function AddPlaceDialog({ open, onClose, draft: initial, onSaved }: { ope
 }
 
 function SearchTab({ center, onPick }: { center: { lat: number; lng: number }; onPick: (d: Draft) => void }) {
-  const [q, setQ] = useState(""); const [results, setResults] = useState<any[]>([]); const [loading, setLoading] = useState(false); const [error, setError] = useState<unknown>(null);
-  const t = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => {
-    clearTimeout(t.current);
-    if (q.trim().length < 2) { setResults([]); return; }
-    t.current = setTimeout(async () => {
-      setLoading(true); setError(null);
-      try { setResults((await api(`/api/google/search?q=${encodeURIComponent(q)}&lat=${center.lat}&lng=${center.lng}&radiusKm=50`)).items); } catch (e) { setError(e); setResults([]); }
-      setLoading(false);
-    }, 350);
-    return () => clearTimeout(t.current);
-  }, [q, center.lat, center.lng]);
+  const [q, setQ] = useState(""); const [results, setResults] = useState<any[] | null>(null); const [loading, setLoading] = useState(false); const [error, setError] = useState<unknown>(null);
+  const usage = useQuery({ queryKey: ["g-usage"], queryFn: () => api<any>("/api/google/usage"), staleTime: 15_000 });
+  const b = usage.data?.buckets.find((x: any) => x.id === "places_search");
+  // Explicit search only (button / Enter): typing never triggers a billable Google call.
+  async function run(e: React.FormEvent) {
+    e.preventDefault(); if (q.trim().length < 2) return; setLoading(true); setError(null);
+    try { setResults((await api(`/api/google/search?q=${encodeURIComponent(q)}&lat=${center.lat}&lng=${center.lng}&radiusKm=50`)).items); usage.refetch(); } catch (err) { setError(err); setResults(null); }
+    setLoading(false);
+  }
   async function pick(r: any) {
     let d: Draft | null = null;
-    try { d = (await api(`/api/google/details/${r.googlePlaceId}`)).draft; } catch { /* fall back to search snapshot */ }
+    try { d = (await api(`/api/google/details/${r.googlePlaceId}`)).draft; } catch { /* fall back to the search result we already have (no extra lookup) */ }
     onPick(d ?? { name: r.name, lat: r.lat, lng: r.lng, address: r.address, googlePlaceId: r.googlePlaceId, gRating: r.rating, gReviewCount: r.reviewCount, gPriceLevel: r.priceLevel, gTypes: r.types, countryCode: r.countryCode, country: r.country, city: r.city });
   }
   return (
     <div className="space-y-3">
-      <div className="relative"><Search className="absolute left-3 top-3 size-4 text-muted" /><Input autoFocus className="pl-9" placeholder="Search restaurants, landmarks, hotels…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search Google Places" />
-        {loading && <Loader2 className="absolute right-3 top-3 size-4 animate-spin text-muted" />}</div>
+      <form onSubmit={run} className="flex gap-2"><div className="relative flex-1"><Search className="absolute left-3 top-3 size-4 text-muted" /><Input autoFocus className="pl-9" placeholder="Restaurant, landmark, hotel…  then press Enter" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search Google Places" /></div>
+        <Button type="submit" variant="primary" loading={loading} disabled={q.trim().length < 2}>Search</Button></form>
+      {b && <p className="text-xs text-muted">1 Google lookup per search · {b.usedMonth}/{b.monthly} used this month. Saving a result uses 1 more (to fetch its details).</p>}
       {error ? <Notice tone="warn">{(error as Error).message}<br /><span className="text-muted">You can still add places via a pasted link or manually.</span></Notice> : null}
+      {results && !results.length && <p className="py-4 text-center text-sm text-muted">No results.</p>}
       <ul className="max-h-[48dvh] space-y-1.5 overflow-y-auto">
-        {results.map((r) => (
+        {results?.map((r) => (
           <li key={r.googlePlaceId}>
             <button onClick={() => pick(r)} className="flex w-full items-center gap-3 rounded-2xl p-2 text-left hover:bg-surface2">
               <Thumb url={r.photoUrl} name={r.name} className="size-14 shrink-0 rounded-xl" />

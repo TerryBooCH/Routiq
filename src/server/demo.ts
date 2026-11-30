@@ -92,7 +92,7 @@ export async function loadDemo(userId: string) {
   const jp = await createTrip(userId, { name: "Japan Winter 2026", countryCode: "JP", cities: ["Tokyo", "Kyoto"], startDate: "2026-12-20", endDate: "2026-12-26", currency: "JPY", budget: 400000, travellers: 2, status: "UPCOMING" }, true);
   const days = await db.tripDay.findMany({ where: { tripId: jp.id }, orderBy: { dayNo: "asc" } });
   const plan: [number, string[]][] = [[1, ["Senso-ji", "Tokyo Skytree"]], [2, ["Tsukiji Outer Market", "Meiji Jingu"]], [5, ["Fushimi Inari Taisha", "Nishiki Market", "Kinkaku-ji"]], [6, ["Arashiyama Bamboo Grove"]]];
-  for (const [dn, names] of plan) for (const n of names) await addStop(userId, jp.id, days.find((d) => d.dayNo === dn)!.id, { placeId: idByName.get(n)!, travelMode: "TRANSIT" });
+  for (const [dn, names] of plan) for (const n of names) await addStop(userId, jp.id, days.find((d) => d.dayNo === dn)!.id, { placeId: idByName.get(n)!, travelMode: "TRANSIT" }, { offline: true });
   await ex("FOOD", "Sample: Tsukiji breakfast", 6500, "JPY", 0.0089, "2026-12-21", jp.id);
   await db.flight.create({ data: { tripId: jp.id, airline: "Sample Air", number: "SA 123", origin: "SIN", destination: "HND", reference: "SAMPLE" } });
   await db.accommodation.create({ data: { tripId: jp.id, name: "Sample Hotel Asakusa", notes: "Sample data" } });

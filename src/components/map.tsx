@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { MapPinOff } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTheme } from "./providers";
-import { api, cn } from "@/lib/client/api";
+import { ApiError, api, cn } from "@/lib/client/api";
 
 export type MapMarker = { id: string; lat: number; lng: number; color?: string; label?: string; title?: string; origin?: boolean };
 export type MapPath = { points: { lat: number; lng: number }[]; color?: string; dashed?: boolean };
@@ -52,13 +52,14 @@ function GMap({ markers, selectedId, onSelect, paths, center, zoom, fit = true, 
     let dead = false;
     (async () => {
       try {
+        await api("/api/google/maps-load", { method: "POST", body: {} }); // counts the load; refused when the budget is used up
         if (!configured) { setOptions({ key: apiKey, v: "weekly" }); configured = true; }
         const { Map: GoogleMap } = (await importLibrary("maps")) as google.maps.MapsLibrary;
         if (dead || !el.current) return;
         map.current = new GoogleMap(el.current, { center: center ?? { lat: 20, lng: 0 }, zoom: zoom ?? 3, disableDefaultUI: true, zoomControl: true, gestureHandling: "greedy", clickableIcons: false, ...(mapId ? { mapId } : {}) });
         map.current.addListener("idle", () => { const c = map.current!.getCenter(); if (c) cb.current.onViewport?.({ lat: c.lat(), lng: c.lng() }); });
         setReady(true);
-      } catch (e) { onFail(`Google Maps failed to load (${e instanceof Error ? e.message : "error"}). Check the browser key and its referrer restrictions.`); }
+      } catch (e) { onFail(e instanceof ApiError ? e.message : `Google Maps failed to load (${e instanceof Error ? e.message : "error"}). Check the browser key and its referrer restrictions.`); }
     })();
     (window as any).gm_authFailure = () => onFail("Google Maps rejected the browser API key. Check key restrictions and that Maps JavaScript API is enabled.");
     return () => { dead = true; };

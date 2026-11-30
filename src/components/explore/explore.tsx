@@ -1,6 +1,6 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, BarChart3, Columns2, Flame, List, Map as MapIcon, SlidersHorizontal, TrendingUp, X, Settings2, Sparkles } from "lucide-react";
+import { BarChart3, Columns2, List, Map as MapIcon, SlidersHorizontal, TrendingUp, X, Settings2, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, Chip, Dialog, Empty, Field, Notice, Segmented, Select, Skeleton } from "@/components/ui";
@@ -9,16 +9,15 @@ import { LocationButton } from "@/components/location-picker";
 import { MapView, type MapMarker } from "@/components/map";
 import { PlaceCard, fromDiscover, fromSaved } from "@/components/place/place-card";
 import { api, cn, fmtDate } from "@/lib/client/api";
-import { DISCOVERY_CATEGORIES } from "@/lib/categories";
+import { DISCOVERY_CATEGORIES, GROUP_DEFAULTS } from "@/lib/categories";
 
 const GROUPS = [
   { id: "FOOD", label: "Food", emoji: "🍜" }, { id: "ATTRACTIONS", label: "Attractions", emoji: "🏛️" }, { id: "NATURE", label: "Nature", emoji: "🏞️" }, { id: "ACTIVITIES", label: "Activities", emoji: "🎡" },
 ] as const;
 
 const SECTIONS = [
-  { id: "nearbyFood", label: "Popular restaurants nearby" }, { id: "attractions", label: "Attractions" }, { id: "hiddenGems", label: "Hidden gems" },
-  { id: "activities", label: "Recommended activities" }, { id: "openNow", label: "Open now" }, { id: "cheapEats", label: "Cheap eats" },
-  { id: "saved", label: "Saved places nearby" }, { id: "trending", label: "Trending destinations" }, { id: "trips", label: "Upcoming trips" }, { id: "overview", label: "Personal travel overview" }, { id: "mapPreview", label: "Map preview" },
+  { id: "suggestions", label: "Nearby suggestions (food, sights, hidden gems…)" }, { id: "saved", label: "Saved places nearby" },
+  { id: "trips", label: "Upcoming trips" }, { id: "overview", label: "Travel overview" }, { id: "mapPreview", label: "Map preview" }, { id: "trending", label: "Trending destinations note" },
 ];
 
 type Filters = { minRating: string; minReviews: string; maxPrice: string; openNow: boolean; favourites: boolean; visited: "" | "yes" | "no"; tag: string; sort: string };
@@ -36,9 +35,9 @@ export function ExplorePage({ userName }: { userName: string }) {
   const [text, setText] = useState(""); const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS); const [fOpen, setFOpen] = useState(false);
   const [view, setView] = useState<"list" | "map" | "split">("split"); const [expanded, setExpanded] = useState(false);
-  const [sections, setSections] = useState<string[]>(SECTIONS.map((s) => s.id)); const [cfg, setCfg] = useState(false);
-  useEffect(() => { try { const s = JSON.parse(localStorage.getItem("routiq.sections") || "null"); if (Array.isArray(s)) setSections(s); } catch { /* ignore */ } }, []);
-  const saveSections = (s: string[]) => { setSections(s); try { localStorage.setItem("routiq.sections", JSON.stringify(s)); } catch { /* ignore */ } api("/api/settings", { method: "PATCH", body: { dashboard: { sections: s } } }).catch(() => {}); };
+  const [sections, setSections] = useState<string[]>(SECTIONS.filter((s) => s.id !== "trending").map((s) => s.id)); const [cfg, setCfg] = useState(false);
+  useEffect(() => { try { const s = JSON.parse(localStorage.getItem("routiq.sections2") || "null"); if (Array.isArray(s)) setSections(s); } catch { /* ignore */ } }, []);
+  const saveSections = (s: string[]) => { setSections(s); try { localStorage.setItem("routiq.sections2", JSON.stringify(s)); } catch { /* ignore */ } api("/api/settings", { method: "PATCH", body: { dashboard: { sections: s } } }).catch(() => {}); };
 
   const [greet, setGreet] = useState("Hello");
   useEffect(() => { const h = new Date().getHours(); setGreet(h < 5 ? "Still up" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"); }, []);
@@ -95,7 +94,8 @@ export function ExplorePage({ userName }: { userName: string }) {
 
 function Results({ group, cat, query, filters, setFilters, fOpen, setFOpen, view, setView, expanded, setExpanded }: any) {
   const { loc, radiusKm } = useLocation();
-  const cats = cat ? cat : group ? DISCOVERY_CATEGORIES.filter((c) => c.group === group && !c.text).slice(0, 4).map((c) => c.id).join(",") + "," + DISCOVERY_CATEGORIES.filter((c) => c.group === group && c.text).slice(0, 1).map((c) => c.id).join(",") : "";
+  // Browsing a whole group costs at most 2 Google lookups (one per category); pick a sub-category for a single lookup.
+  const cats = cat ? cat : group ? (GROUP_DEFAULTS[group] ?? []).slice(0, 2).join(",") : "";
   const params = { lat: String(loc.lat), lng: String(loc.lng), radiusKm: String(radiusKm), categories: cats.replace(/,$/, ""), q: query || undefined, minRating: filters.minRating, minReviews: filters.minReviews, maxPrice: filters.maxPrice, openNow: filters.openNow ? "1" : undefined, favourites: filters.favourites ? "1" : undefined, visited: filters.visited || undefined, tag: filters.tag || undefined, sort: filters.sort, saved: "1", limit: "40" };
   const q = useDiscover(params);
   const [sel, setSel] = useState<string | null>(null); const [hover, setHover] = useState<string | null>(null);
@@ -155,40 +155,77 @@ function FilterPanel({ filters, setFilters }: { filters: Filters; setFilters: (f
   );
 }
 
-function Rail({ title, subtitle, icon, query, empty, more }: { title: string; subtitle?: string; icon?: React.ReactNode; query: ReturnType<typeof useDiscover>; empty?: string; more?: () => void }) {
-  const items = query.data?.items ?? [];
+function UsageHint({ lookups = 1 }: { lookups?: number }) {
+  const u = useQuery({ queryKey: ["g-usage"], queryFn: () => api<any>("/api/google/usage"), staleTime: 15_000 });
+  const b = u.data?.buckets.find((x: any) => x.id === "places_search");
+  if (!b) return null;
+  return <span className="text-xs text-muted">{lookups} Google lookup{lookups > 1 ? "s" : ""} · {b.usedMonth}/{b.monthly} used this month</span>;
+}
+
+const TABS = [
+  { id: "eat", label: "Eat", emoji: "🍜", categories: "restaurants", preset: undefined, sub: "Popular and well rated nearby" },
+  { id: "see", label: "See", emoji: "🏛️", categories: "landmarks", preset: undefined, sub: "Landmarks and sights" },
+  { id: "do", label: "Do", emoji: "🎡", categories: "markets", preset: undefined, sub: "Markets and local experiences" },
+  { id: "gems", label: "Hidden gems", emoji: "💎", categories: "restaurants", preset: "hidden_gems", sub: "Rated 4.5+ with a modest review count" },
+  { id: "cheap", label: "Cheap eats", emoji: "🥡", categories: "restaurants", preset: "cheap_eats", sub: "Price level $ or free" },
+  { id: "open", label: "Open now", emoji: "🟢", categories: "restaurants", preset: undefined, sub: "Open at this moment", open: true },
+] as const;
+
+function Suggestions() {
+  const { loc, radiusKm } = useLocation();
+  const [armed, setArmed] = useState(false); const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("eat");
+  const t = TABS.find((x) => x.id === tab)!;
+  const q = useDiscover({ lat: String(loc.lat), lng: String(loc.lng), radiusKm: String(radiusKm), categories: t.categories, preset: t.preset, openNow: "open" in t ? "1" : undefined, limit: "8" }, armed);
+  const items = q.data?.items ?? [];
   return (
-    <section className="mt-10">
-      <div className="mb-3 flex items-end justify-between gap-3">
-        <div><h2 className="flex items-center gap-2 text-2xl">{icon}{title}</h2>{subtitle && <p className="text-sm text-muted">{subtitle}</p>}</div>
-        {more && items.length > 0 && <Button variant="ghost" size="sm" onClick={more}>See all<ArrowRight className="size-3.5" /></Button>}
-      </div>
-      {query.isLoading ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-72" />)}</div>
-        : query.data?.error && !items.length ? <Notice>{query.data.error.message}</Notice>
-        : items.length ? <div className="no-scrollbar -mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-2 md:mx-0 md:grid md:grid-cols-2 md:overflow-visible md:px-0 xl:grid-cols-4">{items.slice(0, 4).map((i: any) => <div key={i.googlePlaceId} className="w-[78vw] shrink-0 snap-start md:w-auto"><PlaceCard place={fromDiscover(i)} /></div>)}</div>
-        : <p className="rounded-2xl border border-dashed border-line px-4 py-6 text-center text-sm text-muted">{empty ?? "Nothing found in this radius."}</p>}
+    <section className="mt-8">
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-2"><div><h2 className="text-2xl">Nearby suggestions</h2><p className="text-sm text-muted">{armed ? t.sub : "Loads on request so you stay in control of Google usage."}</p></div>{armed && <UsageHint />}</div>
+      <div className="no-scrollbar mb-4 flex gap-2 overflow-x-auto">{TABS.map((x) => <Chip key={x.id} active={tab === x.id} onClick={() => { setTab(x.id); setArmed(true); }}><span aria-hidden>{x.emoji}</span>{x.label}</Chip>)}</div>
+      {!armed ? (
+        <div className="rounded-3xl border border-dashed border-line bg-surface px-6 py-10 text-center"><p className="font-medium">See what&apos;s good around {loc.label}</p><p className="mx-auto mt-1 max-w-sm text-sm text-muted">Pick a tab above or press the button. Each tab uses one Google lookup, and results are remembered for 15 minutes.</p>
+          <Button className="mt-4" variant="primary" onClick={() => setArmed(true)}><Sparkles className="size-4" />Show suggestions</Button><div className="mt-2"><UsageHint /></div></div>
+      ) : q.isLoading ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-72" />)}</div>
+        : q.data?.error && !items.length ? <Notice>{q.data.error.message}</Notice>
+        : items.length ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{items.slice(0, 8).map((i: any) => <PlaceCard key={i.googlePlaceId} place={fromDiscover(i)} />)}</div>
+        : <p className="rounded-2xl border border-dashed border-line px-4 py-6 text-center text-sm text-muted">Nothing found in this radius — try a bigger radius.</p>}
     </section>
+  );
+}
+
+function Onboarding() {
+  const { loc } = useLocation();
+  const places = useQuery({ queryKey: ["places", "count"], queryFn: () => api<{ total: number }>("/api/places?pageSize=1") });
+  const trips = useQuery({ queryKey: ["trips"], queryFn: () => api<any[]>("/api/trips") });
+  if (places.isLoading || trips.isLoading || ((places.data?.total ?? 0) > 0 && (trips.data?.length ?? 0) > 0)) return null;
+  const steps = [
+    { done: loc.source !== "default", title: "Choose where you are", text: "Use your location or search a city.", href: undefined as string | undefined },
+    { done: (places.data?.total ?? 0) > 0, title: "Save a few places", text: "Tap the bookmark on any card, or add one by link.", href: "/places" },
+    { done: (trips.data?.length ?? 0) > 0, title: "Plan a trip", text: "Drop places into days and let Routiq check the schedule.", href: "/trips" },
+  ];
+  return (
+    <div className="mt-6 grid gap-3 rounded-3xl border border-line bg-surface p-4 sm:grid-cols-3" aria-label="Getting started">
+      {steps.map((s, n) => (
+        <div key={s.title} className="flex gap-3 rounded-2xl p-2"><span className={`grid size-7 shrink-0 place-items-center rounded-full text-xs font-semibold ${s.done ? "bg-good text-white" : "bg-surface2 text-muted"}`}>{s.done ? "✓" : n + 1}</span>
+          <div><div className="text-sm font-medium">{s.href ? <Link href={s.href} className="hover:text-accent">{s.title}</Link> : s.title}</div><div className="text-xs text-muted">{s.text}</div></div></div>
+      ))}
+    </div>
   );
 }
 
 function Dashboard({ sections, setGroup, setCat }: { sections: string[]; setGroup: (g: string | null) => void; setCat: (c: string | null) => void }) {
   const { loc, radiusKm } = useLocation();
-  const base = { lat: String(loc.lat), lng: String(loc.lng), radiusKm: String(radiusKm), limit: "8" };
   const on = (id: string) => sections.includes(id);
-  const food = useDiscover({ ...base, categories: "restaurants,local_food" }, on("nearbyFood"));
-  const attr = useDiscover({ ...base, categories: "landmarks,historical,museums" }, on("attractions"));
-  const gems = useDiscover({ ...base, categories: "restaurants,landmarks,parks,cafes", preset: "hidden_gems" }, on("hiddenGems"));
-  const acts = useDiscover({ ...base, categories: "theme_parks,markets,entertainment,unique" }, on("activities"));
-  const openNow = useDiscover({ ...base, categories: "restaurants,cafes,landmarks", openNow: "1" }, on("openNow"));
-  const cheap = useDiscover({ ...base, categories: "restaurants,street_food", preset: "cheap_eats" }, on("cheapEats"));
-  const saved = useDiscover({ ...base, categories: "", saved: "1" }, on("saved"));
+  const saved = useDiscover({ lat: String(loc.lat), lng: String(loc.lng), radiusKm: String(radiusKm), categories: "", saved: "1" }, false);
+  const savedNear = useQuery({ queryKey: ["saved-near", loc.lat, loc.lng, radiusKm], enabled: on("saved"), queryFn: () => api<any[]>(`/api/places?lat=${loc.lat}&lng=${loc.lng}&radiusKm=${radiusKm}&sort=distance&pageSize=6`).then((r: any) => r.items) });
+  void saved; void setGroup; void setCat;
   const trips = useQuery({ queryKey: ["trips"], enabled: on("trips"), queryFn: () => api<any[]>("/api/trips") });
   const stats = useQuery({ queryKey: ["stats", 0], enabled: on("overview"), queryFn: () => api<any>("/api/stats") });
   const mapSaved = useQuery({ queryKey: ["map", 0], enabled: on("mapPreview"), queryFn: () => api<any>("/api/map") });
-  const go = (g: string, c?: string) => { setGroup(g); setCat(c ?? null); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const upcoming = (trips.data ?? []).filter((t) => ["UPCOMING", "ONGOING", "PLANNING"].includes(t.status)).slice(0, 3);
   return (
     <div className="page-enter">
+      <Onboarding />
+      {on("suggestions") && <Suggestions />}
       {(on("overview") || on("trips")) && (
         <div className="mt-8 grid gap-4 lg:grid-cols-[1.2fr_1fr]">
           {on("overview") && (
@@ -197,7 +234,7 @@ function Dashboard({ sections, setGroup, setCat }: { sections: string[]; setGrou
               {stats.isLoading ? <Skeleton className="mt-4 h-20 bg-white/10" /> : (
                 <dl className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
                   {[["Countries", stats.data?.countriesVisited], ["Cities", stats.data?.citiesVisited], ["Places visited", stats.data?.placesVisited], ["Saved places", stats.data?.savedPlaces]].map(([k, v]) => (
-                    <div key={k as string}><dd className="font-display text-4xl">{v ?? 0}</dd><dt className="text-xs text-white/60">{k}</dt></div>
+                    <div key={k as string}><dd className="text-4xl font-semibold tracking-tight">{v ?? 0}</dd><dt className="text-xs text-white/60">{k}</dt></div>
                   ))}
                 </dl>
               )}
@@ -212,26 +249,19 @@ function Dashboard({ sections, setGroup, setCat }: { sections: string[]; setGrou
           )}
         </div>
       )}
+      {on("saved") && (
+        <section className="mt-10"><h2 className="mb-3 text-2xl">Your saved places nearby</h2>
+          {savedNear.isLoading ? <Skeleton className="h-40" /> : savedNear.data?.length ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{savedNear.data.slice(0, 6).map((s: any) => <PlaceCard key={s.id} compact place={fromSaved(s)} />)}</div>
+            : <p className="rounded-2xl border border-dashed border-line px-4 py-6 text-center text-sm text-muted">Nothing saved within {radiusKm} km yet. Use <b>Add place</b> or the bookmark on any card.</p>}
+        </section>
+      )}
       {on("mapPreview") && (
         <section className="mt-10"><div className="mb-3 flex items-end justify-between"><h2 className="text-2xl">Around you</h2><Link href="/map" className="text-sm text-muted hover:text-ink">Open My Map →</Link></div>
           <MapView className="h-64 overflow-hidden rounded-3xl border border-line md:h-80" markers={[{ id: "_o", lat: loc.lat, lng: loc.lng, origin: true, title: "You are here" }, ...(mapSaved.data?.places ?? []).filter((p: any) => Math.abs(p.lat - loc.lat) < 1 && Math.abs(p.lng - loc.lng) < 1).map((p: any) => ({ id: p.id, lat: p.lat, lng: p.lng, title: p.name, color: p.category?.color }))]} center={loc} zoom={12} fit={false} radiusM={radiusKm * 1000} /></section>
       )}
-      {on("nearbyFood") && <Rail title="Where to eat" subtitle="Highly rated, popular and close — ranked by Routiq score" icon="🍜" query={food} more={() => go("FOOD")} />}
-      {on("attractions") && <Rail title="Worth seeing" subtitle="Landmarks, history and museums" icon="🏛️" query={attr} more={() => go("ATTRACTIONS")} />}
-      {on("hiddenGems") && <Rail title="Hidden gems" subtitle="Rated 4.5+ with a modest review count (derived from Google metrics)" icon={<Flame className="size-5 text-accent" />} query={gems} empty="No hidden gems matched here — try a bigger radius." />}
-      {on("activities") && <Rail title="Things to do" subtitle="Activities, markets and local experiences" icon="🎡" query={acts} more={() => go("ACTIVITIES")} />}
-      {on("openNow") && <Rail title="Open right now" subtitle="Based on Google's current opening status" query={openNow} />}
-      {on("cheapEats") && <Rail title="Cheap eats" subtitle="Price level $ or free" query={cheap} empty="No budget places with price data nearby." />}
-      {on("saved") && (
-        <section className="mt-10"><h2 className="mb-3 text-2xl">Your saved places nearby</h2>
-          {saved.isLoading ? <Skeleton className="h-40" /> : saved.data?.saved.length ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{saved.data.saved.slice(0, 6).map((s: any) => <PlaceCard key={s.id} compact place={fromSaved(s)} />)}</div>
-            : <p className="rounded-2xl border border-dashed border-line px-4 py-6 text-center text-sm text-muted">Nothing saved within {radiusKm} km yet. Use <b>Add place</b> or the bookmark on any card.</p>}
-        </section>
-      )}
       {on("trending") && (
         <section className="mt-10"><h2 className="flex items-center gap-2 text-2xl"><TrendingUp className="size-5 text-accent" />Trending destinations</h2>
-          <Notice tone="info" className="mt-3">Routiq doesn&apos;t show trending destinations because no reliable, permitted trend data source is configured — and it won&apos;t make numbers up. You can record social buzz yourself with the <b>Instagram Worthy</b> / <b>TikTok Popular</b> tags and link references on any place.</Notice>
-        </section>
+          <Notice tone="info" className="mt-3">Routiq doesn&apos;t show trending destinations because no reliable, permitted trend data source is configured — and it won&apos;t make numbers up. Record social buzz yourself with tags and links on any place.</Notice></section>
       )}
     </div>
   );

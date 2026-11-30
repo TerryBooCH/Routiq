@@ -5,7 +5,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertOctagon, AlertTriangle, Bike, Bus, Car, Check, ChevronDown, Footprints, GripVertical, Info, Lock, LockOpen, Minus, Plus, Route as RouteIcon, Sparkles, Trash2, Utensils, Wand2, Coffee, Loader2 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, Dialog, ErrorNote, Input, Notice, Textarea, Stars, useToast } from "@/components/ui";
 import { MapView, type MapMarker, type MapPath } from "@/components/map";
 import { api, cn, fmtDist, fmtMin, hm, parseHM } from "@/lib/client/api";
@@ -27,7 +27,7 @@ export function Itinerary({ trip }: { trip: any }) {
   const qc = useQueryClient(); const toast = useToast();
   const [dayIdx, setDayIdx] = useState(0);
   const [sel, setSel] = useState<string | null>(null);
-  const [addOpen, setAddOpen] = useState(false); const [opt, setOpt] = useState<any>(null); const [optBusy, setOptBusy] = useState(false); const [mapOpen, setMapOpen] = useState(false);
+  const [roads, setRoads] = useState(false); const [addOpen, setAddOpen] = useState(false); const [opt, setOpt] = useState<any>(null); const [optBusy, setOptBusy] = useState(false); const [mapOpen, setMapOpen] = useState(false);
   const day = trip.days[Math.min(dayIdx, trip.days.length - 1)];
   const [local, setLocal] = useState<any>(null); // optimistic order
   useEffect(() => setLocal(null), [day?.id, trip]);
@@ -35,7 +35,14 @@ export function Itinerary({ trip }: { trip: any }) {
 
   const setDay = (d: any) => qc.setQueryData(["trip", trip.id], (t: any) => t && { ...t, days: t.days.map((x: any) => (x.id === d.id ? d : x)) });
   const refreshAll = () => { qc.invalidateQueries({ queryKey: ["trip", trip.id] }); qc.invalidateQueries({ queryKey: ["trips"] }); qc.invalidateQueries({ queryKey: ["places"] }); };
-  async function mutate<T>(fn: () => Promise<T>, after?: (r: T) => void) {
+  // Edits are applied strictly in order: a slower earlier response can never overwrite a newer one.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  function mutate<T>(fn: () => Promise<T>, after?: (r: T) => void) {
+    const run = queue.current.then(() => mutateNow(fn, after), () => mutateNow(fn, after));
+    queue.current = run;
+    return run;
+  }
+  async function mutateNow<T>(fn: () => Promise<T>, after?: (r: T) => void) {
     try { const r = await fn(); after?.(r); if ((r as any)?.routingNotes?.length) toast((r as any).routingNotes[0], "err"); return r; } catch (e) { toast((e as Error).message, "err"); refreshAll(); }
   }
   const patchStop = (id: string, body: any) => mutate(() => api(`/api/stops/${id}`, { method: "PATCH", body }), (d: any) => { setDay(d); refreshAll(); });
@@ -50,7 +57,7 @@ export function Itinerary({ trip }: { trip: any }) {
     mutate(() => api(`/api/trips/${trip.id}/days/${day.id}/reorder`, { body: { stopIds: stops.map((s: any) => s.id) } }), (d: any) => { setDay(d); setLocal(null); refreshAll(); });
   }
 
-  const polys = useQuery({ queryKey: ["polylines", day?.id, shown?.stops.map((s: any) => s.id + s.travelMode).join()], enabled: !!day && day.stops.length > 1, queryFn: () => api<{ available: boolean; legs: { toStopId: string; polyline: string | null }[] }>(`/api/trips/${trip.id}/days/${day.id}/polylines`), staleTime: 300_000 });
+  const polys = useQuery({ queryKey: ["polylines", day?.id, shown?.stops.map((s: any) => s.id + s.travelMode).join()], enabled: roads && !!day && day.stops.length > 1, queryFn: () => api<{ available: boolean; legs: { toStopId: string; polyline: string | null }[] }>(`/api/trips/${trip.id}/days/${day.id}/polylines`), staleTime: 300_000 });
   const placed = shown.stops.filter((s: any) => s.place);
   const markers: MapMarker[] = useMemo(() => placed.map((s: any, i: number) => ({ id: s.id, lat: s.place.lat, lng: s.place.lng, label: String(shown.stops.indexOf(s) + 1), title: s.place.name, color: s.id === sel ? "#0e1e2c" : "#d4502a" })), [shown.stops, sel]); // eslint-disable-line
   const paths: MapPath[] = useMemo(() => {
@@ -90,6 +97,8 @@ export function Itinerary({ trip }: { trip: any }) {
           <Button onClick={() => mutate(() => api(`/api/trips/${trip.id}/days/${day.id}/stops`, { body: { kind: "MEAL", durationMin: 60 } }), (r: any) => { setDay(r.day); refreshAll(); })}><Utensils className="size-4" />Meal break</Button>
           <Button onClick={() => mutate(() => api(`/api/trips/${trip.id}/days/${day.id}/stops`, { body: { kind: "FREE", durationMin: 30, title: "Free time" } }), (r: any) => { setDay(r.day); refreshAll(); })}><Coffee className="size-4" />Free time</Button>
           <Button onClick={propose} loading={optBusy} disabled={shown.stops.length < 2} data-testid="optimise"><Wand2 className="size-4" />Optimise day</Button>
+          <Button disabled={shown.stops.length < 2} title={`Replace estimates with Google Routes times. Uses up to ${Math.max(0, shown.stops.length - 1)} Google routing lookups.`} onClick={() => mutate(() => api(`/api/trips/${trip.id}/days/${day.id}`, { method: "POST", body: {} }), (d: any) => { setDay(d); refreshAll(); toast("Travel times refined"); })}>Refine travel times</Button>
+          <Button onClick={() => setRoads(!roads)} aria-pressed={roads} title="Draws real road/transit lines. Uses one Google Routes lookup per leg (results are remembered)."><RouteIcon className="size-4" />{roads ? "Hide road lines" : "Show road lines"}</Button>
           <Button className="xl:hidden" onClick={() => setMapOpen(!mapOpen)}>{mapOpen ? "Hide map" : "Show map"}</Button>
         </div>
 

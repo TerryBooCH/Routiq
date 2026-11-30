@@ -169,7 +169,7 @@ export async function acceptProposal(userId: string, p: Proposal) {
         try { placeId = (await createPlace(userId, c.input, {})).place.id; }
         catch (e) { const dup = (e as HttpError).extra?.duplicates as { id: string }[] | undefined; if (dup?.[0]) placeId = dup[0].id; else throw e; }
       }
-      if (placeId) await addStop(userId, trip.id, day.id, { placeId, durationMin: s.durationMin, priority: s.priority });
+      if (placeId) await addStop(userId, trip.id, day.id, { placeId, durationMin: s.durationMin, priority: s.priority }, { offline: true }); // free estimates; refine with Google on request
     }
   }
   return trip;

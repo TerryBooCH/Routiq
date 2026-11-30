@@ -1,6 +1,6 @@
 "use client";
 import { Crosshair, Home, Loader2, MapPin, Search } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Badge, Button, Chip, Dialog, Field, Input, Notice } from "@/components/ui";
 import { useLocation } from "@/components/providers";
 import { api } from "@/lib/client/api";
@@ -23,18 +23,8 @@ export function LocationButton({ className }: { className?: string }) {
 
 export function LocationDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { loc, radiusKm, setLoc, setRadiusKm, locate, locating, gpsError } = useLocation();
-  const [q, setQ] = useState(""); const [sugg, setSugg] = useState<{ placeId: string; text: string; main: string; secondary?: string }[]>([]);
+  const [q, setQ] = useState("");
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false); const [coords, setCoords] = useState(""); const [custom, setCustom] = useState("");
-  const t = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => {
-    clearTimeout(t.current);
-    if (q.trim().length < 2) { setSugg([]); return; }
-    t.current = setTimeout(async () => {
-      try { setSugg((await api(`/api/google/autocomplete?q=${encodeURIComponent(q)}&types=locality,administrative_area_level_1,country&lat=${loc.lat}&lng=${loc.lng}`)).suggestions); setErr(""); }
-      catch (e) { setSugg([]); setErr((e as Error).message); }
-    }, 300);
-    return () => clearTimeout(t.current);
-  }, [q, loc.lat, loc.lng]);
   async function pickCity(label: string) {
     setBusy(true); setErr("");
     try { const g = await api(`/api/google/geocode?q=${encodeURIComponent(label)}`); setLoc({ lat: g.lat, lng: g.lng, label: label.split(",")[0], source: "city" }); onClose(); }
@@ -50,10 +40,9 @@ export function LocationDialog({ open, onClose }: { open: boolean; onClose: () =
           <Button onClick={useHome}><Home className="size-4" />Use home location</Button>
         </div>
         {gpsError && <Notice>{gpsError}</Notice>}
-        <Field label="Search a city or country">
-          <div className="relative"><Search className="absolute left-3 top-3 size-4 text-muted" /><Input className="pl-9" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Kyoto, Lisbon, Sydney…" aria-label="Search destination" />{busy && <Loader2 className="absolute right-3 top-3 size-4 animate-spin" />}</div>
+        <Field label="Search a city or country" hint="Press Enter — one Google geocoding lookup (results are remembered).">
+          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (q.trim().length > 1) pickCity(q.trim()); }}><div className="relative flex-1"><Search className="absolute left-3 top-3 size-4 text-muted" /><Input className="pl-9" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Kyoto, Lisbon, Sydney…" aria-label="Search destination" /></div><Button type="submit" loading={busy} disabled={q.trim().length < 2}>Go</Button></form>
         </Field>
-        {sugg.length > 0 && <ul className="-mt-3 divide-y divide-line rounded-xl border border-line">{sugg.map((s) => <li key={s.placeId}><button className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm hover:bg-surface2" onClick={() => pickCity(s.text)}><MapPin className="size-4 text-muted" /><span><b className="font-medium">{s.main}</b> <span className="text-muted">{s.secondary}</span></span></button></li>)}</ul>}
         {err && <Notice>{err} <span className="text-muted">You can still enter coordinates below.</span></Notice>}
         <Field label="Or enter coordinates" hint="Latitude, longitude">
           <div className="flex gap-2"><Input value={coords} onChange={(e) => setCoords(e.target.value)} placeholder="35.6762, 139.6503" inputMode="decimal" aria-label="Coordinates" />

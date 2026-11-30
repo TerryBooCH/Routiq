@@ -349,3 +349,21 @@ describe("import/export + demo + account", () => {
     expect(r.json.saved.length).toBeGreaterThan(0); expect(r.json.saved[0].distanceM).toBeDefined();
   });
 });
+
+describe("Google usage guard API (no Google calls are made)", () => {
+  it("exposes counters, clamps limits server-side, and the master switch gates config", async () => {
+    const u = (await c.get("/api/google/usage")).json;
+    expect(u.buckets.map((b: any) => b.id)).toEqual(expect.arrayContaining(["places_search", "places_details", "routes", "matrix_elements", "geocode", "maps_loads"]));
+    for (const b of u.buckets) { expect(b.monthly).toBeLessThanOrEqual(b.maxMonthly); expect(b.maxMonthly).toBeLessThanOrEqual(Math.floor(b.freeCap * 0.9)); }
+    const raised = (await c.patch("/api/google/usage", { limits: { places_search: { monthly: 50000 } } })).json;
+    expect(raised.buckets.find((b: any) => b.id === "places_search").monthly).toBe(900); // cannot exceed 90% of the free tier
+    const lowered = (await c.patch("/api/google/usage", { limits: { places_search: { monthly: 5, daily: 2 } } })).json;
+    expect(lowered.buckets.find((b: any) => b.id === "places_search")).toMatchObject({ monthly: 5, daily: 2 });
+    expect((await c.patch("/api/google/usage", { limits: { bogus: { monthly: 1 } } })).status).toBe(400);
+    await c.patch("/api/google/usage", { enabled: false });
+    expect((await c.get("/api/config")).json).toMatchObject({ googleEnabled: false, mapsKey: null });
+    expect((await c.post("/api/google/maps-load")).status).toBe(429); // map loads are refused while paused
+    await c.patch("/api/google/usage", { enabled: true, limits: { places_search: { monthly: 600, daily: 120 } } });
+    expect((await c.post("/api/google/maps-load")).status).toBe(200);
+  });
+});
