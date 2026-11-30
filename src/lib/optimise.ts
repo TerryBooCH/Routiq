@@ -72,7 +72,7 @@ const metrics = (stops: SchedStop[], ctx: DayCtx, matrix?: LegMatrix) => {
  * Reorders un-pinned stops. Pinned (confirmed) stops never move — the optimiser slots free stops
  * into the gaps between them. Returns a PROPOSAL; nothing is persisted here.
  */
-export function optimiseDay(stops: SchedStop[], ctx: DayCtx, matrix?: LegMatrix): OptimiseResult {
+export function optimiseDay(stops: SchedStop[], ctx: DayCtx, matrix?: LegMatrix, opts: { external?: { engine: string; order: string[] }[] } = {}): OptimiseResult {
   const pinnedIdx = stops.map((s, i) => (s.confirmed ? i : -1)).filter((i) => i >= 0);
   const freeStops = stops.filter((s) => !s.confirmed);
   const before = metrics(stops, ctx, matrix);
@@ -124,6 +124,16 @@ export function optimiseDay(stops: SchedStop[], ctx: DayCtx, matrix?: LegMatrix)
     if (curCost < bestCost) { best = cur; bestCost = curCost; }
   }
 
+  // Orders proposed by an external solver (e.g. OR-Tools) compete on the SAME cost function; the cheapest wins.
+  let engineUsed: string | null = null;
+  for (const ext of opts.external ?? []) {
+    const byId = new Map(freeStops.map((f) => [f.id, f]));
+    const free = ext.order.map((id) => byId.get(id)).filter((x): x is SchedStop => !!x);
+    if (free.length !== freeStops.length) continue; // ignore malformed solutions
+    const c = cost(rebuild(free), ctx, matrix);
+    if (c < bestCost - 1e-9) { bestCost = c; best = free; engineUsed = ext.engine; }
+  }
+  if (engineUsed) notes.push(`Best plan came from the ${engineUsed} solver.`);
   const newOrder = rebuild(best);
   const after = metrics(newOrder, ctx, matrix);
   const changed = newOrder.some((s, i) => s.id !== stops[i].id);

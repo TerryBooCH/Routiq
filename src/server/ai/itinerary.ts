@@ -69,9 +69,9 @@ export async function gatherCandidates(userId: string, intent: Intent): Promise<
 export async function chooseWithLlm(intent: Intent, cands: Candidate[]): Promise<{ days: { city: string; keys: string[]; theme?: string }[] } | null> {
   try {
     const provider = getProvider();
-    const list = cands.map((c) => ({ key: c.key, name: c.name, city: c.city, category: c.category, rating: c.rating ?? null, reviews: c.reviewCount ?? null, score: c.score, saved: c.source === "saved" }));
+    const list = cands.map((c) => ({ key: c.key, name: c.name, city: c.city, category: c.category, rating: c.rating ?? null, reviews: c.reviewCount ?? null, score: c.score, saved: c.source === "saved", alreadyVisited: !!c.visited }));
     const res = await provider.chat({
-      system: `You assign candidate places to trip days. ONLY use keys from the candidate list; never invent places. Reply ONLY JSON: {"days":[{"city":string,"theme":string,"keys":[string]}]} with exactly ${intent.days} days. Group geographically (same city per day unless travelling between cities), prefer higher score and the user's saved places, and ${intent.mode === "MAX_COVERAGE" ? "pack 5-6 stops per day (maximum coverage, minimal waste)" : "use 3-4 stops per day (balanced)"}. Interests: ${intent.interests.join(", ") || "general sightseeing"}. Cities in order: ${intent.cities.map((c) => c.name + (c.days ? ` (${c.days}d)` : "") + (c.optional ? " [optional]" : "")).join(", ")}.`,
+      system: `You assign candidate places to trip days. ONLY use keys from the candidate list; never invent places. Reply ONLY JSON: {"days":[{"city":string,"theme":string,"keys":[string]}]} with exactly ${intent.days} days. Group geographically (same city per day unless travelling between cities), prefer higher score and the user's saved places, avoid alreadyVisited places unless needed, and ${intent.mode === "MAX_COVERAGE" ? "pack 5-6 stops per day (maximum coverage, minimal waste)" : "use 3-4 stops per day (balanced)"}. Interests: ${intent.interests.join(", ") || "general sightseeing"}. Cities in order: ${intent.cities.map((c) => c.name + (c.days ? ` (${c.days}d)` : "") + (c.optional ? " [optional]" : "")).join(", ")}.`,
       messages: [{ role: "user", content: JSON.stringify(list).slice(0, 30000) }], json: true, maxTokens: 2500,
     });
     const m = res.text.match(/\{[\s\S]*\}/); if (!m) return null;

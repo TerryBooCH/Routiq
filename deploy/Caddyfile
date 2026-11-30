@@ -1,0 +1,19 @@
+# SITE_ADDRESS examples:  routiq.example.com  (automatic Let's Encrypt HTTPS)
+#                         localhost           (local HTTPS with Caddy's internal CA)
+#                         :80                 (plain HTTP, e.g. behind another proxy / on a trusted LAN)
+{$SITE_ADDRESS:localhost} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+	request_body {
+		max_size 25MB
+	}
+	reverse_proxy app:3000 {
+		health_uri /api/health
+		health_interval 30s
+	}
+}

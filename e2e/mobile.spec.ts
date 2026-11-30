@@ -17,7 +17,7 @@ test("20. mobile layout: bottom nav, no overflow, key screens usable", async ({ 
   await expect(page.getByText("Saved to My Places")).toBeVisible();
   await page.getByRole("button", { name: "More" }).click(); await page.getByRole("link", { name: "Settings" }).click(); await page.waitForURL("/settings"); await expectNoHorizontalScroll(page);
   // trip builder usable on a phone
-  await page.goto("/trips"); await page.getByRole("button", { name: "New trip" }).first().click();
+  await page.goto("/trips"); await page.waitForLoadState("networkidle"); await page.getByRole("button", { name: "New trip" }).first().click();
   const d = page.getByRole("dialog"); await d.getByLabel("Trip name").fill("Phone Trip"); await d.locator("input[type=date]").first().fill("2026-12-01"); await d.getByRole("button", { name: "Create trip" }).click();
   await page.waitForURL(/\/trips\/.+/); await page.getByTestId("add-stop").click(); await page.getByRole("dialog").getByLabel("Search saved places").fill("Mobile");
   await page.getByTestId("pick-place").first().click(); await expect(page.getByTestId("stop")).toHaveCount(1); await expectNoHorizontalScroll(page);

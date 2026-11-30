@@ -4,7 +4,6 @@ import { body, HttpError, route } from "@/lib/api";
 import { buildDayView, loadDay, refreshDay, dayCtx } from "@/server/trips";
 import { optimiseDay, type LegMatrix } from "@/lib/optimise";
 import { dateOnly, localParts } from "@/lib/time";
-import { computeSchedule } from "@/lib/schedule";
 import { routeMatrix, googleConfigured } from "@/lib/google";
 import { callAiServiceOptimise } from "@/server/ai-service";
 import type { Mode } from "@/lib/geo";
@@ -36,15 +35,9 @@ export const POST = route<{ id: string; dayId: string }>(async ({ user, params }
       routing = "google-route-matrix";
     } catch { /* fall back to estimates */ }
   }
-  let result = optimiseDay(stops, ctx, matrix);
-  let engine = "ts-heuristic";
   const remote = await callAiServiceOptimise({ stops, ctx, matrix }).catch(() => null);
-  if (remote && remote.order.length === result.order.length) {
-    // Accept the OR-Tools solution only if the deterministic scorer agrees it is no worse.
-    const alt = optimiseDay(stops, ctx, matrix);
-    void alt; engine = "ts-heuristic (AI service reachable; its plan is shown as a hint)";
-    (result as any).serviceHint = remote;
-  }
+  const result = optimiseDay(stops, ctx, matrix, { external: remote ? [{ engine: remote.engine, order: remote.order.filter((id) => stops.some((s) => s.id === id && !s.confirmed)) }] : [] });
+  const engine = remote ? `routiq + ${remote.engine}` : "routiq";
   return { ...result, engine, routing, stopsRef: stops.map((s) => ({ id: s.id, name: s.place?.name ?? s.title })) };
 });
 
@@ -64,6 +57,5 @@ export const PUT = route<{ id: string; dayId: string }>(async ({ req, user, para
   await refreshDay(user.id, params.id, params.dayId);
   const after = await db.itineraryStop.findMany({ where: { dayId: params.dayId, confirmed: true } });
   for (const s of after) if (pinnedBefore.get(s.id) !== s.arriveAt?.getTime()) throw new HttpError(500, "Invariant violated: a confirmed stop moved");
-  void computeSchedule;
   return buildDayView(user.id, params.id, params.dayId);
 });

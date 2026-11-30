@@ -31,7 +31,7 @@ test("unauthenticated users are redirected to login", async ({ browser }) => {
 test("2-5. add places manually, tag them, detect duplicates and merge", async () => {
   await addPlaceManually(page, "Senso-ji", "35.7148, 139.7967", ["Must Visit", "Cultural", "Historical"]);
   await expect(page.getByText("Saved to My Places")).toBeVisible();
-  await page.goto("/places");
+  await page.goto("/places"); await page.waitForLoadState("networkidle");
   await expect(page.getByRole("heading", { name: "Senso-ji" })).toBeVisible();
   await expect(page.getByTestId("place-card").getByText("Must Visit")).toBeVisible();
   // duplicate
@@ -47,11 +47,11 @@ test("2-5. add places manually, tag them, detect duplicates and merge", async ()
   await page.getByLabel("Tag", { exact: true }).selectOption("Cultural");
   await expect(page.getByRole("heading", { name: "Senso-ji" })).toBeVisible();
   await addPlaceManually(page, "Meiji Jingu", "35.6764, 139.6993");
-  await page.goto("/places"); await expect(page.getByRole("heading", { name: "Meiji Jingu" })).toBeVisible();
+  await page.goto("/places"); await page.waitForLoadState("networkidle"); await expect(page.getByRole("heading", { name: "Meiji Jingu" })).toBeVisible();
 });
 
 test("6. collections", async () => {
-  await page.goto("/places"); await page.getByRole("tab", { name: "Collections" }).click();
+  await page.goto("/places"); await page.waitForLoadState("networkidle"); await page.getByRole("tab", { name: "Collections" }).click();
   await page.getByRole("button", { name: "New collection" }).click();
   await page.getByRole("dialog").getByLabel("Name").fill("Japan Winter 2026"); await page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
   await page.getByRole("link", { name: /Japan Winter 2026/ }).click();
@@ -62,7 +62,7 @@ test("6. collections", async () => {
 });
 
 test("7-8. mark visited and record multiple visits", async () => {
-  await page.goto("/places"); await page.getByRole("link", { name: "Senso-ji" }).first().click();
+  await page.goto("/places"); await page.waitForLoadState("networkidle"); await page.getByRole("link", { name: "Senso-ji" }).first().click();
   for (const [date, text] of [["2026-01-10", "First trip, amazing"], ["2026-02-20", "Second time"]]) {
     await page.getByRole("button", { name: "Log visit" }).first().click();
     const d = page.getByRole("dialog"); await d.locator("input[type=date]").fill(date);
@@ -75,7 +75,7 @@ test("7-8. mark visited and record multiple visits", async () => {
 });
 
 test("9-14. trip, itinerary stops, drag/keyboard reorder, conflicts, routes", async () => {
-  await page.goto("/trips"); await page.getByRole("button", { name: "New trip" }).first().click();
+  await page.goto("/trips"); await page.waitForLoadState("networkidle"); await page.getByRole("button", { name: "New trip" }).first().click();
   const d = page.getByRole("dialog");
   await d.getByLabel("Trip name").fill("Tokyo Sprint"); await d.locator("label", { hasText: "Country" }).locator("select").selectOption("JP");
   await d.locator("input[type=date]").first().fill("2026-12-21"); await d.locator("input[type=date]").nth(1).fill("2026-12-23");
@@ -110,13 +110,13 @@ test("9-14. trip, itinerary stops, drag/keyboard reorder, conflicts, routes", as
 });
 
 test("17. expenses and 18. statistics", async () => {
-  await page.goto("/trips"); await page.getByTestId("trip-card").first().click();
+  await page.goto("/trips"); await page.waitForLoadState("networkidle"); await page.getByTestId("trip-card").first().click();
   await page.getByRole("tab", { name: "Expenses" }).click();
   await page.getByLabel("Description").fill("Ramen"); await page.getByLabel("Amount").fill("25"); await page.getByLabel("Currency").selectOption("SGD");
   await page.getByRole("button", { name: "Add expense" }).click();
   await expect(page.getByTestId("expense-total")).toHaveText("25");
   await expect(page.getByTestId("expense-row")).toContainText("Ramen");
-  await page.goto("/stats");
+  await page.goto("/stats"); await page.waitForLoadState("networkidle");
   await expect(page.getByTestId("kpi-Places visited")).toHaveText("1");
   await expect(page.getByTestId("kpi-Trips")).toHaveText("1");
   await expect(page.getByTestId("kpi-Countries")).toHaveText("0"); // manual places have no country and the trip is still planning: nothing is invented
@@ -124,19 +124,32 @@ test("17. expenses and 18. statistics", async () => {
 });
 
 test("journal, map, settings, assistant degrade gracefully; data persists on reload", async () => {
-  await page.goto("/journal"); await page.getByRole("button", { name: "New entry" }).first().click();
+  await page.goto("/journal"); await page.waitForLoadState("networkidle"); await page.getByRole("button", { name: "New entry" }).first().click();
   await page.getByRole("dialog").getByLabel("Title").fill("Temple morning"); await page.getByRole("dialog").getByLabel("Story").fill("Incense and rain.");
   await page.getByRole("dialog").getByRole("button", { name: "Save entry" }).click();
   await expect(page.getByText("Temple morning")).toBeVisible(); await page.getByLabel("Search journal").fill("incense"); await expect(page.getByText("Temple morning")).toBeVisible();
   await page.getByLabel("Search journal").fill("zzzz"); await expect(page.getByText("No matches")).toBeVisible();
-  await page.goto("/map"); await expect(page.getByRole("heading", { name: "My Map" })).toBeVisible(); await expect(page.getByText(/Google Maps is not configured|Interactive map/)).toBeVisible();
-  await page.goto("/assistant"); await expect(page.getByText("No AI provider configured")).toBeVisible();
-  await page.goto("/"); await expect(page.getByText(/Google results unavailable|Showing the default location/).first()).toBeVisible();
-  await page.reload(); await page.goto("/places"); await expect(page.getByRole("heading", { name: "Senso-ji" })).toBeVisible();
+  await page.goto("/map"); await page.waitForLoadState("networkidle"); await expect(page.getByRole("heading", { name: "My Map" })).toBeVisible(); await expect(page.getByText(/Google Maps is not configured|Interactive map/)).toBeVisible();
+  await page.goto("/assistant"); await page.waitForLoadState("networkidle"); await expect(page.getByText("No AI provider configured")).toBeVisible();
+  await page.goto("/"); await page.waitForLoadState("networkidle"); await expect(page.getByText(/Google results unavailable|Showing the default location/).first()).toBeVisible();
+  await page.reload(); await page.goto("/places"); await page.waitForLoadState("networkidle"); await expect(page.getByRole("heading", { name: "Senso-ji" })).toBeVisible();
 });
 
 test("keyboard command palette (Ctrl+K) finds places", async () => {
-  await page.goto("/"); await page.keyboard.press("Control+k");
+  await page.goto("/"); await page.waitForLoadState("networkidle"); await page.keyboard.press("Control+k");
   await page.getByRole("dialog").getByRole("textbox", { name: "Search" }).fill("meiji"); await expect(page.getByRole("option", { name: /Meiji Jingu/ })).toBeVisible();
   await page.keyboard.press("Enter"); await page.waitForURL(/\/places\/.+/); await expect(page.getByRole("heading", { level: 1 })).toContainText("Meiji Jingu");
+});
+
+test("offline: previously opened places and trips remain readable (service worker cache)", async () => {
+  await page.goto("/places"); await page.waitForLoadState("networkidle"); await expect(page.getByRole("heading", { name: "Senso-ji" })).toBeVisible();
+  await page.goto("/trips"); await page.waitForLoadState("networkidle"); await expect(page.getByTestId("trip-card").first()).toBeVisible();
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await page.reload(); await page.waitForTimeout(800); // let the worker take control and refresh its caches
+  await ctx.setOffline(true);
+  await page.reload();
+  await expect(page.getByTestId("trip-card").first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/Offline — showing cached travel data/)).toBeVisible();
+  await page.goto("/places"); await page.waitForLoadState("networkidle"); await expect(page.getByRole("heading", { name: "Senso-ji" })).toBeVisible({ timeout: 15_000 });
+  await ctx.setOffline(false);
 });

@@ -7,6 +7,7 @@ export async function register(page: Page, name = "E2E User") {
   await page.fill("input[name=name]", name); await page.fill("input[name=email]", email); await page.fill("input[name=password]", pw);
   await page.getByRole("button", { name: "Create account" }).click();
   await page.waitForURL("/");
+  await page.waitForLoadState("networkidle");
   return email;
 }
 export async function addPlaceManually(page: Page, name: string, coords: string, tags: string[] = []) {
