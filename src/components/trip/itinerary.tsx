@@ -22,13 +22,13 @@ import { FlightsSection } from "./flights";
 export function ItineraryTab() {
   const { trip, setDays, focus, goToDay, fareLookup, cur } = useTrip();
   const { days, startDate } = trip;
-  const [finding, setFinding] = useState<{ done: number; of: number; found: number } | null>(null);
+  const [finding, setFinding] = useState<{ done: number; of: number; found: number; why?: string } | null>(null);
 
   // places without an entry price
   const unpriced = days.flatMap((d) => d.entries.flatMap((e) => e.kind === "activity" ? e.items.filter((it) => it.text.trim() && it.cost == null).map((it) => ({ it, city: baseCity(d.city) })) : []));
   const findPrices = async () => {
     const todo = unpriced.slice();
-    let found = 0;
+    let found = 0; let why = "";
     setFinding({ done: 0, of: todo.length, found: 0 });
     for (const [k, { it, city }] of todo.entries()) {
       try {
@@ -36,11 +36,14 @@ export function ItineraryTab() {
         if (r.found) {
           found++;
           setDays((ds) => ds.map((d) => ({ ...d, entries: d.entries.map((e) => e.kind === "activity" ? { ...e, items: e.items.map((x) => (x.id === it.id ? { ...x, cost: r.amount, costSource: r.sources[0]?.url ?? "" } : x)) } : e) })));
-        }
-      } catch { /* keep going */ }
+        } else if (r.note && r.note !== "no-key") why = r.note;
+      } catch (e) { why = e instanceof Error ? e.message : "Lookup failed"; }
       setFinding({ done: k + 1, of: todo.length, found });
+      // the search itself is down or the daily limit is hit: stop instead of failing every place
+      if (!found && /not available|limit/i.test(why)) { setFinding({ done: todo.length, of: todo.length, found, why }); break; }
     }
-    setTimeout(() => setFinding(null), 5000);
+    setFinding((f) => f && { ...f, why: f.why ?? (found < todo.length && why ? why : undefined) });
+    setTimeout(() => setFinding(null), 8000);
   };
 
   const addDay = (after = days.length - 1) => setDays((ds) => {
@@ -76,8 +79,9 @@ export function ItineraryTab() {
           <button onClick={() => void findPrices()} disabled={!!finding} title="Search online for the adult entry price of every place that has no price yet"
             className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-surface px-3 text-sm font-bold text-accent ring-1 ring-line hover:ring-accent disabled:opacity-70">
             {finding && finding.done < finding.of ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
-            {finding ? (finding.done < finding.of ? `Finding prices ${finding.done + 1} of ${finding.of}…` : `Found ${finding.found} of ${finding.of} prices`) : `Find entry prices (${unpriced.length} place${unpriced.length === 1 ? "" : "s"})`}
+            {finding ? (finding.done < finding.of ? `Finding prices ${finding.done + 1} of ${finding.of}…` : `Added ${finding.found} of ${finding.of} prices`) : `Find entry prices (${unpriced.length} place${unpriced.length === 1 ? "" : "s"})`}
           </button>
+          {finding?.why && finding.done >= finding.of && <span className="ml-2 self-center text-xs text-muted">{finding.found ? "Some weren't found" : finding.why}</span>}
         </div>
       )}
 

@@ -43,21 +43,15 @@ export const POST = route(async ({ user, req }): Promise<Found | NotFound> => {
     `If you cannot find a reliable price, reply {"found": false, "amount": 0, "currency": "", "note": "why"}.`,
   ].join("\n");
 
-  const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
   let res: Response;
   try {
-    res = await fetch(`${process.env.GEMINI_API_BASE || "https://generativelanguage.googleapis.com"}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0 } }),
-      signal: AbortSignal.timeout(30_000),
-    });
+    res = await askGemini(key, prompt);
   } catch (e) {
     log("warn", "fare lookup failed", { err: e instanceof Error ? e.message : String(e) });
     return { found: false, note: "The price search timed out.", searchUrl };
   }
   if (!res.ok) {
-    log("warn", "fare lookup http error", { status: res.status, body: (await res.text()).slice(0, 300) });
+    log("warn", "fare lookup http error", { status: res.status, model: lastModel, body: (await res.text()).slice(0, 300) });
     return { found: false, note: "The price search is not available right now.", searchUrl };
   }
   const data = await res.json() as {
@@ -73,11 +67,82 @@ export const POST = route(async ({ user, req }): Promise<Found | NotFound> => {
   return { found: true, amount: Math.round(parsed.amount * 100) / 100, currency: parsed.currency, note: parsed.note.slice(0, 160), sources };
 }, { limit: 60 });
 
-function parseAnswer(text: string): { found: boolean; amount: number; currency: string; note: string } | null {
-  const m = text.match(/\{[\s\S]*\}/);
-  if (!m) return null;
+/* ------------------------------------------------------------------ */
+/* Gemini model choice.
+ * Google retires model names (gemini-2.5-flash started returning 404 "no longer available").
+ * We try GEMINI_MODEL / a sensible default first, and on a 404 ask the API which models this key
+ * can use and switch to the newest Flash model. The pick is remembered until the server restarts. */
+
+const API = () => process.env.GEMINI_API_BASE || "https://generativelanguage.googleapis.com";
+const DEFAULT_MODELS = ["gemini-flash-latest", "gemini-3.8-flash"];
+let pickedModel: string | null = null;
+let lastModel = "";
+
+async function callModel(key: string, model: string, prompt: string): Promise<Response> {
+  lastModel = model;
+  return fetch(`${API()}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-goog-api-key": key },
+    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0 } }),
+    signal: AbortSignal.timeout(45_000),
+  });
+}
+
+/** Newest-first list of Flash models this key can call generateContent on. */
+async function availableFlashModels(key: string): Promise<string[]> {
   try {
-    const j = JSON.parse(m[0]);
-    return { found: !!j.found, amount: Number(j.amount), currency: String(j.currency ?? ""), note: String(j.note ?? "") };
-  } catch { return null; }
+    const out: string[] = [];
+    let page = "";
+    for (let i = 0; i < 5; i++) {
+      const r = await fetch(`${API()}/v1beta/models?pageSize=200${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`, { headers: { "x-goog-api-key": key }, signal: AbortSignal.timeout(15_000) });
+      if (!r.ok) break;
+      const j = await r.json() as { models?: { name?: string; supportedGenerationMethods?: string[] }[]; nextPageToken?: string };
+      for (const m of j.models ?? []) {
+        const name = (m.name ?? "").replace(/^models\//, "");
+        if (!m.supportedGenerationMethods?.includes("generateContent")) continue;
+        if (!/flash/i.test(name) || /lite|image|tts|audio|live|embedding|thinking|exp|preview/i.test(name)) continue;
+        out.push(name);
+      }
+      if (!j.nextPageToken) break;
+      page = j.nextPageToken;
+    }
+    const ver = (n: string) => Number(n.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] ?? 0);
+    return out.sort((a, b) => ver(b) - ver(a) || a.length - b.length);
+  } catch (e) {
+    log("warn", "gemini model list failed", { err: e instanceof Error ? e.message : String(e) });
+    return [];
+  }
+}
+
+async function askGemini(key: string, prompt: string): Promise<Response> {
+  const first = [pickedModel, process.env.GEMINI_MODEL, ...DEFAULT_MODELS].filter((m, i, a): m is string => !!m && a.indexOf(m) === i);
+  const tried = new Set<string>();
+  let res: Response | null = null;
+  const tryOne = async (m: string) => {
+    if (res && !res.bodyUsed) await res.body?.cancel().catch(() => {});
+    tried.add(m);
+    res = await callModel(key, m, prompt);
+    if (res.ok) pickedModel = m;
+    return res.status !== 404 && res.status !== 400;
+  };
+  for (const m of first) if (await tryOne(m)) return res!;
+  // every name we know was refused: ask the API what this key can use
+  for (const m of (await availableFlashModels(key)).filter((x) => !tried.has(x)).slice(0, 3)) {
+    if (await tryOne(m)) { log("info", "fare lookup switched model", { model: m }); return res!; }
+  }
+  return res!;
+}
+
+function parseAnswer(text: string): { found: boolean; amount: number; currency: string; note: string } | null {
+  // the model sometimes wraps the JSON in ```json fences or adds a sentence; take the last {...} that parses
+  const blocks = text.match(/\{[^{}]*\}/g) ?? [];
+  for (const b of blocks.reverse()) {
+    try {
+      const j = JSON.parse(b);
+      if (!("found" in j) && !("amount" in j)) continue;
+      const amount = typeof j.amount === "number" ? j.amount : Number(String(j.amount ?? "").replace(/[^\d.]/g, ""));
+      return { found: j.found !== false && j.found !== "false", amount, currency: String(j.currency ?? ""), note: String(j.note ?? "") };
+    } catch { /* try the next one */ }
+  }
+  return null;
 }
