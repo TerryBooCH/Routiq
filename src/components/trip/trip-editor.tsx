@@ -17,8 +17,8 @@ import { ListsTab } from "./lists";
 type SaveState = "saved" | "dirty" | "saving" | "error";
 type Tab = "itinerary" | "transport" | "todo" | "lists";
 const TABS: { id: Tab; label: string; icon: typeof CalendarDays }[] = [
-  { id: "itinerary", label: "Itinerary", icon: CalendarDays },
-  { id: "transport", label: "Transport", icon: TrainFront },
+  { id: "itinerary", label: "Day by day", icon: CalendarDays },
+  { id: "transport", label: "Getting around", icon: TrainFront },
   { id: "todo", label: "To-do", icon: ListChecks },
   { id: "lists", label: "Food & lists", icon: UtensilsCrossed },
 ];
@@ -129,7 +129,7 @@ export function TripEditor({ id, initial, initialTab }: { id: string; initial: T
       const s = getSelection(); s?.removeAllRanges(); s?.addRange(r);
       document.execCommand("copy"); s?.removeAllRanges(); div.remove();
     }
-    flash("Copied — paste into Google Docs and it becomes the 2-column table");
+    flash("Copied! Paste it into Google Docs and it becomes your 2-column table.");
   }
   async function duplicate() {
     await flush();
@@ -147,17 +147,17 @@ export function TripEditor({ id, initial, initialTab }: { id: string; initial: T
       <div className="page-enter mx-auto max-w-[1200px] px-3 pb-24 pt-4 sm:px-6 sm:pt-6">
         {/* header */}
         <div className="no-print mb-3 flex flex-wrap items-center gap-2">
-          <Link href="/trips" className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-sm text-muted hover:bg-surface2 hover:text-ink"><ArrowLeft className="size-4" />Trips</Link>
+          <Link href="/trips" className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-sm text-muted hover:bg-surface2 hover:text-ink"><ArrowLeft className="size-4" />My trips</Link>
           <SaveBadge state={save} error={saveError} onRetry={flush} />
           <div className="ml-auto flex items-center gap-2">
-            <button onClick={copyForDocs} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-sm font-medium hover:bg-surface2" title="Copy as a table you can paste into Google Docs">
+            <button onClick={copyForDocs} className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-3.5 text-sm font-semibold hover:bg-surface2" title="Copy as a table you can paste into Google Docs">
               <ClipboardCopy className="size-4" /><span className="hidden sm:inline">Copy for Google Docs</span><span className="sm:hidden">Copy</span>
             </button>
-            <button onClick={() => { setTab("itinerary"); setTimeout(() => window.print(), 50); }} className="grid size-9 place-items-center rounded-lg border border-line bg-surface hover:bg-surface2" title="Print / save as PDF" aria-label="Print or save as PDF">
+            <button onClick={() => { setTab("itinerary"); setTimeout(() => window.print(), 50); }} className="grid size-10 place-items-center rounded-xl border border-line bg-surface hover:bg-surface2" title="Print / save as PDF" aria-label="Print or save as PDF">
               <Printer className="size-4" />
             </button>
             <Menu items={[
-              { label: "Duplicate trip", icon: CopyPlus, onClick: duplicate },
+              { label: "Make a copy", icon: CopyPlus, onClick: duplicate },
               { label: "Delete trip", icon: Trash2, onClick: remove, danger: true },
             ]} />
           </div>
@@ -166,38 +166,38 @@ export function TripEditor({ id, initial, initialTab }: { id: string; initial: T
         <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
           <input
             value={trip.title} onChange={(e) => setTrip((t) => ({ ...t, title: e.target.value }))} placeholder="Trip name" aria-label="Trip name" maxLength={200}
-            className="cell-input min-w-0 flex-1 basis-72 text-3xl font-bold tracking-tight sm:text-[34px]"
+            className="cell-input min-w-0 flex-1 basis-72 font-display text-3xl sm:text-[38px]"
           />
           <div className="flex items-center gap-4 text-sm">
             <label className="flex items-center gap-2">
-              <span className="text-muted">Starts</span>
+              <span className="font-semibold text-muted">First day</span>
               <input type="date" value={trip.startDate ?? ""} onChange={(e) => setTrip((t) => ({ ...t, startDate: e.target.value || null }))} className="cell-input w-auto" aria-label="First day of trip" />
             </label>
             <label className="no-print flex items-center gap-2">
-              <span className="text-muted">Currency</span>
+              <span className="font-semibold text-muted">Money</span>
               <input value={trip.extras.currency} placeholder={prefs.currency} onChange={(e) => setExtras((x) => ({ ...x, currency: e.target.value.slice(0, 6) }))} className="cell-input w-12 text-center" aria-label="Currency symbol" />
             </label>
           </div>
         </div>
 
         {/* summary strip */}
-        <div className="no-print mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted">
-          <span>{fmtRange(trip.startDate, trip.days.length) || "No dates"} · {trip.days.length} day{trip.days.length === 1 ? "" : "s"}</span>
-          {st.length > 0 && (
-            <span className="flex flex-wrap items-center gap-1">
-              {st.map((s, k) => (
-                <span key={k} className="inline-flex items-center gap-1">
-                  {k > 0 && <ArrowRight className="size-3" />}
-                  <button onClick={() => goToDay(s.from)} className="inline-flex items-center gap-1 rounded-full bg-surface2 px-2 py-0.5 text-xs font-medium text-ink hover:bg-line" title={s.hotel || undefined}>
-                    <MapPin className="size-3 text-accent" />{s.city || "—"}<span className="text-muted">{s.nights}n</span>
-                  </button>
-                </span>
-              ))}
-            </span>
-          )}
-          {travelMin > 0 && <span>{fmtDuration(travelMin)} travelling</span>}
-          {c.total > 0 && <span>{fmtMoney(c.total, cur)} planned</span>}
-        </div>
+        <p className="no-print mt-2 text-[15px] text-muted">
+          {fmtRange(trip.startDate, trip.days.length) || "No dates yet"} · {trip.days.length} day{trip.days.length === 1 ? "" : "s"}
+          {travelMin > 0 && <> · {fmtDuration(travelMin)} on the move</>}
+          {c.total > 0 && <> · {fmtMoney(c.total, cur)} planned</>}
+        </p>
+        {st.length > 0 && (
+          <nav aria-label="Where you'll stay" className="no-print mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm">
+            {st.map((s, k) => (
+              <span key={k} className="inline-flex items-center gap-1.5">
+                {k > 0 && <ArrowRight className="size-3.5 text-muted" aria-hidden />}
+                <button onClick={() => goToDay(s.from)} className="inline-flex items-center gap-1 rounded-lg px-1 py-0.5 font-semibold hover:bg-surface2" title={s.hotel ? `Staying at ${s.hotel}` : undefined}>
+                  <MapPin className="size-3.5 text-sage" />{s.city || "?"}<span className="font-normal text-muted">{s.nights} night{s.nights > 1 ? "s" : ""}</span>
+                </button>
+              </span>
+            ))}
+          </nav>
+        )}
 
         {/* tabs */}
         <div className="no-print sticky top-14 z-20 -mx-3 mt-4 border-b border-line bg-bg/90 px-3 backdrop-blur sm:-mx-6 sm:px-6 md:top-0">
@@ -206,10 +206,10 @@ export function TripEditor({ id, initial, initialTab }: { id: string; initial: T
               const badge = t.id === "transport" ? (legs.length ? `${booked}/${legs.length}` : "") : t.id === "todo" ? (openTodos ? String(openTodos) : "") : t.id === "lists" ? (trip.extras.lists.length ? String(trip.extras.lists.length) : "") : "";
               return (
                 <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
-                  className={cn("relative inline-flex h-11 shrink-0 items-center gap-2 px-3 text-sm font-medium transition", tab === t.id ? "text-ink" : "text-muted hover:text-ink")}>
-                  <t.icon className="size-4" />{t.label}
-                  {badge && <span className={cn("rounded-full px-1.5 text-[11px] leading-5", tab === t.id ? "bg-accent/15 text-accent" : "bg-surface2")}>{badge}</span>}
-                  {tab === t.id && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-accent" />}
+                  className={cn("relative inline-flex h-12 shrink-0 items-center gap-2 px-3.5 text-[15px] font-semibold transition", tab === t.id ? "text-ink" : "text-muted hover:text-ink")}>
+                  <t.icon className={cn("size-[18px]", tab === t.id && "text-accent")} />{t.label}
+                  {badge && <span className="text-xs font-semibold text-muted">{badge}</span>}
+                  {tab === t.id && <span className="absolute inset-x-2 -bottom-px h-[3px] rounded-full bg-accent" />}
                 </button>
               );
             })}
@@ -234,12 +234,12 @@ export function TripEditor({ id, initial, initialTab }: { id: string; initial: T
 function SaveBadge({ state, error, onRetry }: { state: SaveState; error: string | null; onRetry: () => void }) {
   if (state === "error") return (
     <button onClick={onRetry} className="inline-flex items-center gap-1.5 rounded-lg bg-bad/10 px-2.5 py-1 text-xs text-bad" title={error ?? ""}>
-      <CloudOff className="size-3.5" />Not saved — retry
+      <CloudOff className="size-3.5" />Not saved. Tap to retry
     </button>
   );
   return (
     <span className="inline-flex items-center gap-1.5 text-xs text-muted" aria-live="polite">
-      {state === "saved" ? <><Check className="size-3.5 text-good" />Saved</> : <><Loader2 className="size-3.5 animate-spin" />Saving…</>}
+      {state === "saved" ? <><Check className="size-3.5 text-good" />All changes saved</> : <><Loader2 className="size-3.5 animate-spin" />Saving…</>}
     </span>
   );
 }

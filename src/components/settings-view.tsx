@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Check, Download, KeyRound, Loader2, Monitor, Moon, Palette, Sun, Trash2, User } from "lucide-react";
 import { api, cn } from "@/lib/client/api";
-import { MODE_ICON, MODE_LABEL, TRAVEL_MODES, type TravelMode } from "@/lib/itinerary";
+import { MODE_LABEL, TRAVEL_MODES, type TravelMode } from "@/lib/itinerary";
 import type { Prefs } from "@/lib/prefs";
 import { usePrefs } from "@/components/prefs";
 import { Toggle } from "@/components/fields";
@@ -46,7 +46,7 @@ export function SettingsView() {
         </Row>
         <Row label="Default travel mode" hint="What a new travel row starts as.">
           <select value={prefs.defaultMode} onChange={(e) => savePrefs({ defaultMode: e.target.value as TravelMode })} className={cn(inputCls, "h-10 w-44")} aria-label="Default travel mode">
-            {TRAVEL_MODES.map((m) => <option key={m} value={m}>{MODE_ICON[m]} {MODE_LABEL[m]}</option>)}
+            {TRAVEL_MODES.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
           </select>
         </Row>
         <Row label="Timing hints" hint="Show clashes, tight changes and free time between rows of a day.">

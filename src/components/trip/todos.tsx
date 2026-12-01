@@ -41,7 +41,7 @@ export function TodoTab() {
       </form>
 
       <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
-        {open.length === 0 && <li className="p-6 text-center text-sm text-muted">All done 🎉</li>}
+        {open.length === 0 && <li className="p-6 text-center text-sm text-muted">Nothing left to do. Nice work!</li>}
         {open.map((t) => <TodoRow key={t.id} t={t} today={today} cur={cur} set={(p) => set(t.id, p)} remove={() => remove(t.id)} />)}
       </ul>
 

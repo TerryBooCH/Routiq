@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ClipboardPaste, FileUp, Loader2, TriangleAlert } from "lucide-react";
 import { api, cn } from "@/lib/client/api";
 import { buildTrip, htmlToModel, textToModel, type ImportResult } from "@/lib/import";
-import { dayDate, fmtDay, MODE_ICON } from "@/lib/itinerary";
+import { dayDate, fmtDay } from "@/lib/itinerary";
 import { Dialog, btnGhost, btnPrimary, inputCls, labelCls } from "@/components/dialog";
 
 function parseClipboard(html: string, text: string): ImportResult {
@@ -54,11 +54,11 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const legs = result?.days.reduce((n, d) => n + d.entries.filter((e) => e.kind === "travel").length, 0) ?? 0;
 
   return (
-    <Dialog open={open} onClose={() => { onClose(); reset(); }} title="Import from Google Docs" wide
+    <Dialog open={open} onClose={() => { onClose(); reset(); }} title="Bring in a Google Doc" wide
       footer={result ? (
         <>
           <button onClick={reset} className={btnGhost}>Paste again</button>
-          <button onClick={create} disabled={busy || !result.days.length} className={btnPrimary}>{busy && <Loader2 className="size-4 animate-spin" />}Create trip</button>
+          <button onClick={create} disabled={busy || !result.days.length} className={btnPrimary}>{busy && <Loader2 className="size-4 animate-spin" />}Add this trip</button>
         </>
       ) : undefined}>
       {!result ? (
@@ -91,7 +91,7 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
             <label className="block space-y-1.5"><span className={labelCls}>First day</span><input className={inputCls} type="date" value={start} onChange={(e) => setStart(e.target.value)} /></label>
           </div>
           <p className="text-sm text-muted">
-            Found <b className="text-ink">{result.days.length} days</b>, {spots} spots, {legs} travel legs
+            Found <b className="text-ink">{result.days.length} days</b>, {spots} places, {legs} rides
             {result.extras.todos.length > 0 && <>, {result.extras.todos.length} to-dos</>}
             {result.extras.lists.length > 0 && <>, {result.extras.lists.length} lists ({result.extras.lists.map((l) => l.title).join(", ")})</>}.
           </p>
@@ -105,7 +105,7 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
               <div key={d.id} className={cn("grid grid-cols-[150px_1fr] gap-3 px-3 py-2 text-sm", i > 0 && "border-t border-line")}>
                 <div><div className="font-medium">{fmtDay(dayDate(start || null, i)) || `Day ${i + 1}`}</div><div className="truncate text-xs text-muted">{d.city}</div></div>
                 <div className="min-w-0 truncate text-muted">
-                  {d.entries.length === 0 ? "—" : d.entries.map((e) => e.kind === "travel" ? `${MODE_ICON[e.mode]} ${e.to || e.from}` : e.title || e.items[0]?.text || "…").join("  ·  ")}
+                  {d.entries.length === 0 ? "Nothing planned" : d.entries.map((e) => e.kind === "travel" ? `→ ${e.to || e.from}` : e.title || e.items[0]?.text || "…").join("  ·  ")}
                 </div>
               </div>
             ))}

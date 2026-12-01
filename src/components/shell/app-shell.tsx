@@ -74,8 +74,8 @@ function SidebarContent({ trips, today, pathname }: { trips: NavTrip[]; today: s
     const active = exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
     return (
       <Link href={href} aria-current={active ? "page" : undefined}
-        className={cn("flex h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium transition", active ? "bg-accent/12 text-accent" : "text-ink/80 hover:bg-surface2 hover:text-ink")}>
-        <Icon className="size-[18px]" />{label}
+        className={cn("flex h-11 items-center gap-3 rounded-xl px-3 text-[15px] font-semibold transition", active ? "bg-surface2 text-ink font-bold" : "text-ink/75 hover:bg-surface2 hover:text-ink")}>
+        <Icon className={cn("size-[18px]", active && "text-accent")} />{label}
       </Link>
     );
   };
@@ -96,18 +96,18 @@ function SidebarContent({ trips, today, pathname }: { trips: NavTrip[]; today: s
         <Link href="/" className="flex items-center gap-2.5 font-display text-lg"><Logo />Routiq</Link>
       </div>
       <div className="px-3">
-        <Link href="/trips?new=1" className="flex h-10 items-center justify-center gap-2 rounded-xl bg-ink text-sm font-medium text-bg shadow-sm transition hover:opacity-90">
-          <Plus className="size-4" />New trip
+        <Link href="/trips?new=1" className="flex h-11 items-center justify-center gap-2 rounded-xl bg-accent text-sm font-bold text-accentink shadow-card transition hover:brightness-110">
+          <Plus className="size-4" />Plan a new trip
         </Link>
       </div>
       <nav className="mt-4 space-y-1 px-3" aria-label="Main">
         {item("/", "Home", Home, true)}
-        {item("/trips", "Trips", Luggage)}
+        {item("/trips", "My trips", Luggage)}
         {item("/settings", "Settings", Settings)}
       </nav>
 
       <div className="mt-6 min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-        <div className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">Your trips</div>
+        <div className="px-3 pb-1.5 text-sm font-bold text-muted">Your trips</div>
         {trips.length === 0 && <p className="px-3 py-1 text-sm text-muted">No trips yet.</p>}
         <ul className="space-y-0.5">
           {trips.slice(0, 12).map((t) => {
@@ -117,9 +117,9 @@ function SidebarContent({ trips, today, pathname }: { trips: NavTrip[]; today: s
               <li key={t.id}>
                 <Link href={`/trips/${t.id}`} aria-current={active ? "page" : undefined}
                   className={cn("group flex items-start gap-2.5 rounded-xl px-3 py-2 transition", active ? "bg-surface2" : "hover:bg-surface2/70")}>
-                  <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", s === "now" ? "bg-good animate-pulse" : s === "soon" ? "bg-accent" : s === "past" ? "bg-muted/40" : "bg-line")} />
+                  <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", s === "now" ? "bg-good" : s === "soon" ? "bg-accent" : s === "past" ? "bg-muted/40" : "bg-line")} />
                   <span className="min-w-0">
-                    <span className={cn("block truncate text-sm font-medium", s === "past" && "text-muted")}>{t.title}</span>
+                    <span className={cn("block truncate text-sm font-semibold", s === "past" && "text-muted")}>{t.title}</span>
                     <span className="block truncate text-xs text-muted">{fmtRange(t.startDate, t.dayCount) || `${t.dayCount} days`}</span>
                   </span>
                 </Link>
@@ -131,7 +131,7 @@ function SidebarContent({ trips, today, pathname }: { trips: NavTrip[]; today: s
 
       <div className="flex items-center gap-2 border-t border-line p-3">
         <Link href="/settings" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl p-1.5 hover:bg-surface2">
-          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent/15 text-sm font-semibold text-accent">{initials}</span>
+          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-sage/15 text-sm font-bold text-sage">{initials}</span>
           <span className="min-w-0">
             <span className="block truncate text-sm font-medium">{user.name}</span>
             <span className="block truncate text-xs text-muted">{user.email}</span>

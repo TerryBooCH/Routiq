@@ -1,32 +1,38 @@
 @import "tailwindcss";
-@import "@fontsource-variable/inter";
+@import "@fontsource-variable/fraunces/full.css";
+@import "@fontsource-variable/nunito";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
+/* tastemaker: warm/light+dark · "travel journal on a linen table"
+   contrast-checked: ink/muted/accent/sage/good/warn/bad all >=4.5:1 on bg, surface and surface-2 (see .tastemaker/style-lock.md) */
 :root {
-  --bg: #f6f6f3; --surface: #ffffff; --surface-2: #eeeeea; --ink: #0f172a; --muted: #64748b; --line: #e5e5df;
-  --accent: #e8590c; --accent-ink: #ffffff; --navy: #0f172a; --good: #15803d; --warn: #b45309; --bad: #b91c1c;
-  --shadow: 0 1px 2px rgb(15 23 42 / .05), 0 10px 30px -14px rgb(15 23 42 / .18);
+  --bg: #f7f1e8; --surface: #fffcf7; --surface-2: #f1e8dc; --ink: #2b2118; --muted: #75665a; --line: #e3d7c6;
+  --accent: #a34b25; --accent-ink: #ffffff; --sage: #47704f; --sage-ink: #ffffff;
+  --navy: #2b2118; --good: #3f7a4e; --warn: #a8620a; --bad: #b03a2e;
+  --shadow: 0 1px 0 rgb(91 58 30 / .05), 0 8px 22px -14px rgb(91 58 30 / .35);
   color-scheme: light;
 }
 :root[data-theme="dark"] {
-  --bg: #0a0f16; --surface: #111823; --surface-2: #19222f; --ink: #eef1f5; --muted: #94a3b8; --line: #243040;
-  --accent: #ff8a4c; --accent-ink: #1a0d05; --navy: #05080d; --good: #4ade80; --warn: #fbbf24; --bad: #f87171;
-  --shadow: 0 1px 2px rgb(0 0 0 / .4), 0 12px 28px -14px rgb(0 0 0 / .7);
+  --bg: #1b1511; --surface: #241d17; --surface-2: #2e251e; --ink: #f3e9dd; --muted: #b3a291; --line: #3a2f26;
+  --accent: #e0874f; --accent-ink: #1b1511; --sage: #8db596; --sage-ink: #1b1511;
+  --navy: #120e0b; --good: #8db596; --warn: #e7a94a; --bad: #ef8a7a;
+  --shadow: 0 1px 0 rgb(0 0 0 / .3), 0 10px 26px -14px rgb(0 0 0 / .7);
   color-scheme: dark;
 }
 @theme inline {
   --color-bg: var(--bg); --color-surface: var(--surface); --color-surface2: var(--surface-2); --color-ink: var(--ink);
   --color-muted: var(--muted); --color-line: var(--line); --color-accent: var(--accent); --color-accentink: var(--accent-ink);
+  --color-sage: var(--sage); --color-sageink: var(--sage-ink);
   --color-navy: var(--navy); --color-good: var(--good); --color-warn: var(--warn); --color-bad: var(--bad);
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-serif: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Nunito Variable", ui-rounded, system-ui, sans-serif;
+  --font-serif: "Fraunces Variable", Georgia, serif;
   --shadow-card: var(--shadow);
 }
 html { background: var(--bg); }
-body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; font-feature-settings: "cv11", "ss01"; }
-h1, h2, h3, .font-display { font-family: var(--font-sans); font-weight: 650; letter-spacing: -0.025em; line-height: 1.12; }
-h1 { font-weight: 700; letter-spacing: -0.035em; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); font-size: 15.5px; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, .font-display { font-family: var(--font-serif); font-weight: 600; font-variation-settings: "SOFT" 100, "WONK" 0; letter-spacing: -0.01em; line-height: 1.15; }
+h1 { font-weight: 620; }
 button, a, [role="tab"], [role="button"] { -webkit-tap-highlight-color: transparent; }
 ::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
@@ -36,7 +42,7 @@ button, a, [role="tab"], [role="button"] { -webkit-tap-highlight-color: transpar
 .page-enter { animation: rise .28s cubic-bezier(.2,.7,.2,1) both; }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .001ms !important; transition-duration: .001ms !important; } }
 .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
-dialog::backdrop { background: rgb(8 14 20 / .55); backdrop-filter: blur(2px); }
+dialog::backdrop { background: rgb(43 33 24 / .45); }
 dialog[open] { animation: rise .2s ease-out both; }
 
 

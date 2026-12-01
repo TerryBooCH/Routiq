@@ -4,7 +4,7 @@ import { SwCleanup } from "@/components/sw-cleanup";
 
 export const metadata: Metadata = {
   title: { default: "Routiq", template: "%s · Routiq" },
-  description: "Plan trips day by day — where you sleep, and what you do hour by hour.",
+  description: "Plan trips day by day: where you sleep, and what you do hour by hour.",
   manifest: "/manifest.webmanifest",
   icons: { icon: "/icons/icon.svg", apple: "/icons/apple-touch-icon.png" },
   appleWebApp: { capable: true, title: "Routiq", statusBarStyle: "default" },

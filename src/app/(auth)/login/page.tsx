@@ -29,10 +29,10 @@ export default function LoginPage() {
           <h1 className="text-3xl">{mode === "login" ? "Welcome back" : "Create your account"}</h1>
           <p className="mt-1 text-sm text-muted">{mode === "login" ? "Sign in to plan your trips." : "Plan trips day by day, hour by hour."}</p>
         </div>
-        {mode === "register" && <label className="block space-y-1.5"><span className="text-xs font-medium uppercase tracking-wide text-muted">Name</span><input className={input} name="name" required autoComplete="name" /></label>}
-        <label className="block space-y-1.5"><span className="text-xs font-medium uppercase tracking-wide text-muted">Email</span><input className={input} name="email" type="email" required autoComplete="email" /></label>
+        {mode === "register" && <label className="block space-y-1.5"><span className="text-sm font-semibold">Your name</span><input className={input} name="name" required autoComplete="name" /></label>}
+        <label className="block space-y-1.5"><span className="text-sm font-semibold">Email</span><input className={input} name="email" type="email" required autoComplete="email" /></label>
         <label className="block space-y-1.5">
-          <span className="text-xs font-medium uppercase tracking-wide text-muted">Password</span>
+          <span className="text-sm font-semibold">Password</span>
           <input className={input} name="password" type="password" required minLength={mode === "register" ? 10 : 1} autoComplete={mode === "login" ? "current-password" : "new-password"} />
           {mode === "register" && <span className="block text-xs text-muted">At least 10 characters.</span>}
         </label>

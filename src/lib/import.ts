@@ -268,7 +268,7 @@ export function buildTrip(doc: DocModel, now = new Date()): ImportResult {
     const sorted = [...new Set(dated.map((p) => p.date!))].sort();
     startDate = sorted[0];
     const span = Math.round((Date.parse(sorted[sorted.length - 1]) - Date.parse(startDate)) / 86_400_000) + 1;
-    if (span > 120) { warnings.push("Dates span more than 120 days — kept the days in document order instead."); startDate = null; }
+    if (span > 120) { warnings.push("Dates span more than 120 days, so the days were kept in document order instead."); startDate = null; }
   }
   if (startDate) {
     const byIdx = new Map<number, Day>();
@@ -283,7 +283,7 @@ export function buildTrip(doc: DocModel, now = new Date()): ImportResult {
         const marker = newActivity("", `Alternative plan${p.city ? `: ${p.city}` : ""}`);
         existing.entries.push(marker, ...p.entries);
         if (!existing.hotel && p.hotel) existing.hotel = p.hotel;
-        warnings.push(`${p.date} appears twice — the second version was added below the first as an "Alternative plan".`);
+        warnings.push(`${p.date} appears twice. The second version was added below the first as an "Alternative plan".`);
       } else {
         const d = newDay(p.city, p.hotel); d.entries = p.entries; byIdx.set(idx, d);
       }

@@ -28,7 +28,7 @@ export function ListsTab() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-lg">Food &amp; lists</h2>
-          <p className="text-sm text-muted">What to eat in each city, things to buy, packing — tick them off as you go.</p>
+          <p className="text-sm text-muted">What to eat in each city, things to buy, what to pack. Tick them off as you go.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           {missing.length > 0 && (

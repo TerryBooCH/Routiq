@@ -97,7 +97,7 @@ export const planInputSchema = z.object({
 });
 export type PlanInput = z.infer<typeof planInputSchema>;
 
-/** Parses stored JSON defensively — older/bad data never crashes the editor. */
+/** Parses stored JSON defensively: older/bad data never crashes the editor. */
 export function parseDays(raw: unknown): Day[] {
   if (!Array.isArray(raw)) return [];
   const out: Day[] = [];
@@ -396,7 +396,7 @@ export function toPlainText(title: string, startDate: string | null, days: Day[]
   const out = [title, ""];
   days.forEach((d, i) => {
     const date = fmtDay(dayDate(startDate, i));
-    out.push(`${date || `Day ${i + 1}`}${d.city ? ` — ${d.city}` : ""}`);
+    out.push(`${date || `Day ${i + 1}`}${d.city ? ` · ${d.city}` : ""}`);
     if (d.hotel) out.push(`Hotel: ${d.hotel}`);
     if (d.notes) out.push(d.notes);
     d.entries.forEach((e) => {

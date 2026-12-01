@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { CalendarDays, Clock, MapPin, Ticket, TriangleAlert } from "lucide-react";
+import { MapPin } from "lucide-react";
 import { cn } from "@/lib/client/api";
 import { daysBetween, fmtDuration, fmtMoney, fmtRange } from "@/lib/itinerary";
 import type { TripSummary } from "@/server/trips";
@@ -11,57 +11,48 @@ export function tripPhase(t: { startDate: string | null; dayCount: number }, tod
   if (!t.startDate || !today) return { kind: "undated" as const, label: "No dates yet" };
   const from = daysBetween(today, t.startDate);
   const to = from + t.dayCount - 1;
-  if (from <= 0 && to >= 0) return { kind: "now" as const, label: `Day ${1 - from} of ${t.dayCount}`, dayIndex: -from };
-  if (to < 0) return { kind: "past" as const, label: "Done" };
-  return { kind: "soon" as const, label: from === 1 ? "Tomorrow" : `In ${from} days`, days: from };
+  if (from <= 0 && to >= 0) return { kind: "now" as const, label: `You're on day ${1 - from} of ${t.dayCount}`, dayIndex: -from };
+  if (to < 0) return { kind: "past" as const, label: "Been there" };
+  return { kind: "soon" as const, label: from === 1 ? "Tomorrow!" : `In ${from} days`, days: from };
 }
 
-/** A soft colour per trip, derived from its id (no images needed). */
-export function tripHue(id: string) {
-  let h = 0; for (const c of id) h = (h * 31 + c.charCodeAt(0)) % 360;
-  return h;
-}
-
-export function TripCover({ id, title, className, children }: { id: string; title: string; className?: string; children?: React.ReactNode }) {
-  const h = tripHue(id);
+/** A little tear-off calendar page showing when the trip starts. Clear at a glance, no decoration needed. */
+export function CalendarTile({ date, className, size = "md" }: { date: string | null; className?: string; size?: "md" | "lg" }) {
+  const d = date ? new Date(`${date}T00:00:00Z`) : null;
+  const month = d ? d.toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" }) : "Date";
+  const day = d ? d.getUTCDate() : "?";
   return (
-    <div className={cn("relative overflow-hidden", className)}
-      style={{ background: `linear-gradient(135deg, hsl(${h} 70% 55%), hsl(${(h + 40) % 360} 75% 45%))` }}>
-      <svg className="absolute inset-0 size-full opacity-25" viewBox="0 0 400 160" preserveAspectRatio="none" aria-hidden>
-        <path d="M0 120 C 60 90, 110 140, 170 105 S 280 60, 330 95 S 390 120, 400 100" fill="none" stroke="white" strokeWidth="2" strokeDasharray="6 7" />
-        <circle cx="170" cy="105" r="5" fill="white" /><circle cx="330" cy="95" r="5" fill="white" />
-      </svg>
-      <span className="absolute -bottom-6 right-3 select-none text-[88px] font-black leading-none text-white/15" aria-hidden>{title.trim().slice(0, 1).toUpperCase()}</span>
-      {children}
+    <div className={cn("shrink-0 self-start overflow-hidden rounded-xl border border-line bg-surface text-center shadow-card", size === "lg" ? "w-20" : "w-14", className)} aria-hidden>
+      <div className={cn("bg-accent font-bold uppercase text-accentink", size === "lg" ? "py-1 text-xs tracking-wide" : "py-0.5 text-[10px] tracking-wide")}>{month}</div>
+      <div className={cn("font-display leading-none", size === "lg" ? "py-2.5 text-4xl" : "py-1.5 text-2xl", !d && "text-muted")}>{day}</div>
     </div>
   );
 }
 
 export function TripCard({ t, today, onDelete, onDuplicate }: { t: TripLite; today: string | null; onDelete?: () => void; onDuplicate?: () => void }) {
   const ph = tripPhase(t, today);
+  const facts = [
+    t.legs > 0 ? `${t.legsBooked} of ${t.legs} rides booked` : "",
+    t.travelMinutes > 0 ? `${fmtDuration(t.travelMinutes)} on the move` : "",
+    t.cost > 0 ? `${fmtMoney(t.cost, t.currency)} planned` : "",
+  ].filter(Boolean);
   return (
-    <div className="group relative overflow-hidden rounded-2xl border border-line bg-surface shadow-card transition hover:-translate-y-0.5 hover:shadow-lg">
-      <Link href={`/trips/${t.id}`} className="block">
-        <TripCover id={t.id} title={t.title} className="h-24">
-          <span className={cn("absolute left-3 top-3 rounded-full px-2.5 py-1 text-[11px] font-semibold backdrop-blur",
-            ph.kind === "now" ? "bg-white text-good" : "bg-black/25 text-white")}>{ph.label}</span>
-        </TripCover>
-        <div className="space-y-2 p-4">
-          <h3 className="truncate text-[17px]">{t.title}</h3>
-          <p className="flex items-center gap-1.5 text-sm text-muted"><CalendarDays className="size-4 shrink-0" />{fmtRange(t.startDate, t.dayCount) || "Add dates"} · {t.dayCount} day{t.dayCount === 1 ? "" : "s"}</p>
-          {t.cities.length > 0 && <p className="flex items-center gap-1.5 text-sm text-muted"><MapPin className="size-4 shrink-0" /><span className="truncate">{t.cities.join(" → ")}</span></p>}
-          <div className="flex flex-wrap gap-1.5 pt-1 text-xs">
-            {t.legs > 0 && <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5", t.legsBooked === t.legs ? "bg-good/12 text-good" : "bg-surface2 text-muted")}><Ticket className="size-3" />{t.legsBooked}/{t.legs} booked</span>}
-            {t.travelMinutes > 0 && <span className="inline-flex items-center gap-1 rounded-full bg-surface2 px-2 py-0.5 text-muted"><Clock className="size-3" />{fmtDuration(t.travelMinutes)} travel</span>}
-            {t.cost > 0 && <span className="rounded-full bg-surface2 px-2 py-0.5 text-muted">{fmtMoney(t.cost, t.currency)}</span>}
-            {t.clashes > 0 && <span className="inline-flex items-center gap-1 rounded-full bg-bad/10 px-2 py-0.5 text-bad"><TriangleAlert className="size-3" />{t.clashes} clash{t.clashes > 1 ? "es" : ""}</span>}
-          </div>
+    <div className="group relative rounded-2xl border border-line bg-surface shadow-card transition-colors hover:border-accent/50">
+      <Link href={`/trips/${t.id}`} className="flex gap-4 p-4">
+        <CalendarTile date={t.startDate} />
+        <div className="min-w-0 flex-1">
+          <p className={cn("text-xs font-semibold", ph.kind === "now" ? "text-good" : ph.kind === "soon" ? "text-accent" : "text-muted")}>{ph.label}</p>
+          <h3 className="mt-0.5 truncate text-lg">{t.title}</h3>
+          <p className="mt-0.5 text-sm text-muted">{fmtRange(t.startDate, t.dayCount) || "Add your dates"} · {t.dayCount} day{t.dayCount === 1 ? "" : "s"}</p>
+          {t.cities.length > 0 && <p className="mt-2 flex items-center gap-1.5 text-sm"><MapPin className="size-3.5 shrink-0 text-sage" /><span className="truncate">{t.cities.join(" → ")}</span></p>}
+          {facts.length > 0 && <p className="mt-1 truncate text-xs text-muted">{facts.join(" · ")}</p>}
+          {t.clashes > 0 && <p className="mt-1 text-xs font-semibold text-bad">{t.clashes} timing clash{t.clashes > 1 ? "es" : ""} to fix</p>}
         </div>
       </Link>
       {(onDelete || onDuplicate) && (
-        <div className="absolute right-2 top-2 flex gap-1 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
-          {onDuplicate && <button onClick={onDuplicate} className="rounded-lg bg-black/30 px-2 py-1 text-xs font-medium text-white backdrop-blur hover:bg-black/45">Duplicate</button>}
-          {onDelete && <button onClick={onDelete} className="rounded-lg bg-black/30 px-2 py-1 text-xs font-medium text-white backdrop-blur hover:bg-bad">Delete</button>}
+        <div className="absolute bottom-3 right-3 flex gap-1 transition sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
+          {onDuplicate && <button onClick={onDuplicate} className="rounded-lg px-2 py-1 text-xs font-semibold text-muted hover:bg-surface2 hover:text-ink">Copy</button>}
+          {onDelete && <button onClick={onDelete} className="rounded-lg px-2 py-1 text-xs font-semibold text-muted hover:bg-bad/10 hover:text-bad">Delete</button>}
         </div>
       )}
     </div>

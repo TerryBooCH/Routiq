@@ -51,12 +51,12 @@ export function TripsView({ trips }: { trips: TripLite[] }) {
     <div className="page-enter mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-8 sm:py-10">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl">Trips</h1>
+          <h1 className="text-4xl">My trips</h1>
           <p className="mt-1 text-sm text-muted">{trips.length} trip{trips.length === 1 ? "" : "s"}</p>
         </div>
         <div className="flex gap-2">
-          <button onClick={() => setImporting(true)} className={btnSecondary}><ClipboardPaste className="size-4" />Import from Google Docs</button>
-          <button onClick={() => setCreating(true)} className={btnPrimary}><Plus className="size-4" />New trip</button>
+          <button onClick={() => setImporting(true)} className={btnSecondary}><ClipboardPaste className="size-4" />Bring in a Google Doc</button>
+          <button onClick={() => setCreating(true)} className={btnPrimary}><Plus className="size-4" />Plan a new trip</button>
         </div>
       </header>
 
@@ -65,29 +65,29 @@ export function TripsView({ trips }: { trips: TripLite[] }) {
           <div className="flex rounded-xl border border-line bg-surface p-1" role="tablist" aria-label="Filter trips">
             {(["all", "upcoming", "past"] as Filter[]).map((f) => (
               <button key={f} role="tab" aria-selected={filter === f} onClick={() => setFilter(f)}
-                className={cn("h-8 rounded-lg px-3 text-sm font-medium capitalize transition", filter === f ? "bg-surface2 text-ink" : "text-muted hover:text-ink")}>{f}</button>
+                className={cn("h-9 rounded-lg px-3.5 text-sm font-semibold transition", filter === f ? "bg-accent text-accentink" : "text-muted hover:text-ink")}>{f === "all" ? "All" : f === "upcoming" ? "Coming up" : "Been there"}</button>
             ))}
           </div>
           <label className="relative ml-auto w-full sm:w-64">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search trips or cities" aria-label="Search trips" className={cn(inputCls, "h-10 pl-9")} />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by trip or city" aria-label="Search trips" className={cn(inputCls, "h-10 pl-9")} />
           </label>
         </div>
       )}
 
       {trips.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-line bg-surface p-10 text-center">
-          <h2 className="text-xl">No trips yet</h2>
-          <p className="mt-2 text-sm text-muted">Start from scratch, or paste a trip you planned in Google Docs.</p>
+          <h2 className="text-2xl">No trips yet</h2>
+          <p className="mt-2 text-muted">Start a fresh one, or bring in a trip you already planned in Google Docs.</p>
           <div className="mt-5 flex justify-center gap-2">
             <button onClick={() => setImporting(true)} className={btnSecondary}><ClipboardPaste className="size-4" />Import</button>
             <button onClick={() => setCreating(true)} className={btnPrimary}><Plus className="size-4" />New trip</button>
           </div>
         </div>
       ) : shown.length === 0 ? (
-        <p className="py-10 text-center text-sm text-muted">No trips match.</p>
+        <p className="py-10 text-center text-muted">No trips match that search.</p>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 [&>*]:min-w-0">
           {shown.map((t) => <TripCard key={t.id} t={t} today={today} onDelete={() => remove(t)} onDuplicate={() => duplicate(t)} />)}
         </div>
       )}
@@ -120,17 +120,17 @@ function NewTripDialog({ open, onClose }: { open: boolean; onClose: () => void }
     } catch (err) { setError(err instanceof Error ? err.message : "Could not create trip"); setBusy(false); }
   }
   return (
-    <Dialog open={open} onClose={onClose} title="New trip">
+    <Dialog open={open} onClose={onClose} title="Plan a new trip">
       <form id="new-trip" onSubmit={create} className="grid gap-4 sm:grid-cols-2">
-        <label className="block space-y-1.5 sm:col-span-2"><span className={labelCls}>Trip name</span><input className={inputCls} name="title" required placeholder="Japan, Dec 2026" autoFocus /></label>
-        <label className="block space-y-1.5"><span className={labelCls}>First day</span><input className={inputCls} name="startDate" type="date" /></label>
-        <label className="block space-y-1.5"><span className={labelCls}>Number of days</span><input className={inputCls} name="dayCount" type="number" min={1} max={120} defaultValue={5} required /></label>
-        <label className="block space-y-1.5"><span className={labelCls}>Starting city</span><input className={inputCls} name="city" placeholder="Optional" /></label>
-        <label className="block space-y-1.5"><span className={labelCls}>Currency</span><input className={inputCls} name="currency" defaultValue={prefs.currency} maxLength={6} placeholder="¥" /></label>
+        <label className="block space-y-1.5 sm:col-span-2"><span className={labelCls}>What should we call it?</span><input className={inputCls} name="title" required placeholder="e.g. Japan in December" autoFocus /></label>
+        <label className="block space-y-1.5"><span className={labelCls}>First day</span><input className={inputCls} name="startDate" type="date" /><span className="block text-xs text-muted">You can add this later.</span></label>
+        <label className="block space-y-1.5"><span className={labelCls}>How many days?</span><input className={inputCls} name="dayCount" type="number" min={1} max={120} defaultValue={5} required /></label>
+        <label className="block space-y-1.5"><span className={labelCls}>First city</span><input className={inputCls} name="city" placeholder="Optional, e.g. Tokyo" /></label>
+        <label className="block space-y-1.5"><span className={labelCls}>Money symbol</span><input className={inputCls} name="currency" defaultValue={prefs.currency} maxLength={6} placeholder="¥" /></label>
         {error && <p role="alert" className="rounded-xl bg-bad/10 px-3.5 py-2.5 text-sm text-bad sm:col-span-2">{error}</p>}
         <div className="flex justify-end gap-2 sm:col-span-2">
           <button type="button" onClick={onClose} className={btnGhost}>Cancel</button>
-          <button type="submit" disabled={busy} className={btnPrimary}>{busy && <Loader2 className="size-4 animate-spin" />}Create trip</button>
+          <button type="submit" disabled={busy} className={btnPrimary}>{busy && <Loader2 className="size-4 animate-spin" />}Start planning</button>
         </div>
       </form>
     </Dialog>
