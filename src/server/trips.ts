@@ -1,10 +1,12 @@
 import { db } from "@/lib/db";
-import { analyseDay, costs, parseDays, parseExtras, stays, travelMinutes, type Day, type Extras } from "@/lib/itinerary";
+import { analyseDay, closedOn, costs, dayDate, parseDays, parseExtras, stays, travelMinutes, type Day, type Extras } from "@/lib/itinerary";
 
 export type TripSummary = {
   id: string; title: string; startDate: string | null; dayCount: number; updatedAt: string;
   cities: string[]; currency: string;
   spots: number; legs: number; legsBooked: number; travelMinutes: number; clashes: number;
+  /** places planned on a day they're usually closed */
+  closed: { place: string; day: number; why: string }[];
   cost: number; todosOpen: number; todosDone: number;
 };
 
@@ -12,10 +14,15 @@ export function summarise(p: { id: string; title: string; startDate: Date | null
   const days = parseDays(p.days);
   const extras = parseExtras(p.extras);
   let spots = 0, legs = 0, legsBooked = 0, mins = 0, clashes = 0;
-  for (const d of days) {
+  const closed: TripSummary["closed"] = [];
+  const start = p.startDate ? p.startDate.toISOString().slice(0, 10) : null;
+  for (const [i, d] of days.entries()) {
     for (const e of d.entries) {
       if (e.kind === "travel") { legs++; if (e.booked) legsBooked++; mins += travelMinutes(e) ?? 0; }
-      else spots += e.items.filter((i) => i.text.trim()).length;
+      else {
+        spots += e.items.filter((it) => it.text.trim()).length;
+        for (const it of e.items) { const why = it.text.trim() ? closedOn(it, dayDate(start, i)) : ""; if (why) closed.push({ place: it.text.trim(), day: i, why }); }
+      }
     }
     clashes += analyseDay(d.entries).filter((g) => g?.kind === "clash").length;
   }
@@ -24,7 +31,7 @@ export function summarise(p: { id: string; title: string; startDate: Date | null
     updatedAt: p.updatedAt.toISOString(),
     cities: stays(days).map((s) => s.city).filter((c, i, a) => c && c !== a[i - 1]),
     currency: extras.currency,
-    spots, legs, legsBooked, travelMinutes: mins, clashes, cost: costs(days).total,
+    spots, legs, legsBooked, travelMinutes: mins, clashes, closed, cost: costs(days).total,
     todosOpen: extras.todos.filter((t) => !t.done).length, todosDone: extras.todos.filter((t) => t.done).length,
     days, extras,
   };

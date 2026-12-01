@@ -6,7 +6,7 @@ import { TripEditor } from "@/components/trip/trip-editor";
 import { aiAvailable } from "@/server/ai";
 
 export const dynamic = "force-dynamic";
-const TABS = ["itinerary", "transport", "todo", "lists"] as const;
+const TABS = ["itinerary", "transport", "costs", "todo", "lists"] as const;
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const user = await getUser();
@@ -27,6 +27,7 @@ export default async function TripPage({ params, searchParams }: { params: Promi
       key={p.id}
       fareLookup={aiAvailable(user.ai)}
       shareToken={p.shareToken}
+      initialUpdatedAt={p.updatedAt.toISOString()}
       id={p.id}
       initialTab={(TABS as readonly string[]).includes(tab ?? "") ? (tab as (typeof TABS)[number]) : "itinerary"}
       initial={{ title: p.title, startDate: p.startDate ? p.startDate.toISOString().slice(0, 10) : null, days: parseDays(p.days), extras: parseExtras(p.extras) }}

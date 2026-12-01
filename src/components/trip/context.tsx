@@ -17,6 +17,8 @@ export type TripCtx = {
   /** focus the element with data-focus=key after the next render */
   focus: (key: string) => void;
   goToDay: (index: number) => void;
+  /** call right before removing something, e.g. withUndo("Day 3"): shows "Removed Day 3 · Undo" */
+  withUndo: (label: string) => void;
 };
 export const TripContext = createContext<TripCtx>(null as never);
 export const useTrip = () => useContext(TripContext);

@@ -34,8 +34,15 @@ export const itemSchema = z.object({
   text: text(300),
   cost: money,
   costSource: link,                     // where the adult entry price was found
+  /** price is the AI's own estimate, not checked online */
+  costEstimate: z.boolean().catch(false).default(false),
   optional: z.boolean().default(false), // "maybe / if got time"
   note: text(1000),
+  /** opening info (looked up): weekdays it's usually closed (0 = Sun), closure date ranges (MM-DD), hours */
+  closedDays: z.array(z.number().int().min(0).max(6)).max(7).catch([]).default([]),
+  closedRanges: z.array(z.object({ from: z.string().regex(/^\d{2}-\d{2}$/), to: z.string().regex(/^\d{2}-\d{2}$/) })).max(8).catch([]).default([]),
+  hours: z.string().max(160).catch("").default(""),
+  infoChecked: z.boolean().catch(false).default(false),
 });
 export const activitySchema = z.object({
   id,
@@ -55,6 +62,8 @@ export const travelSchema = z.object({
   to: text(200),
   mode: z.enum(TRAVEL_MODES).catch("other").default("train"),
   minutes: z.number().int().min(0).max(60 * 48).nullable().default(null),
+  /** minutes is an AI estimate (filled in automatically) */
+  minutesEstimate: z.boolean().catch(false).default(false),
   service: text(200),           // "Willer bus WX716", "JR Hida 3"
   cost: money,
   link,
@@ -95,6 +104,8 @@ export const flightSchema = z.object({
 });
 export const extrasSchema = z.object({
   currency: z.string().max(6).default(""),
+  /** people travelling (entry prices are per adult) */
+  travellers: z.number().int().min(1).max(50).catch(1).default(1),
   todos: z.array(todoSchema).max(300).default([]),
   lists: z.array(listSchema).max(60).default([]),
   /** undefined = never set (older trips): flights get lifted out of the first/last day once. */
@@ -156,7 +167,7 @@ export const planInputSchema = z.object({
   title: z.string().trim().min(1, "Give the trip a name").max(200),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
   days: daysSchema,
-  extras: extrasSchema.default({ currency: "", todos: [], lists: [] }),
+  extras: extrasSchema.default({ currency: "", travellers: 1, todos: [], lists: [] }),
 });
 export type PlanInput = z.infer<typeof planInputSchema>;
 
@@ -183,7 +194,7 @@ export function parseExtras(raw: unknown): Extras {
   const part = <K extends keyof Extras>(k: K): Extras[K] | undefined => {
     const x = extrasSchema.shape[k].safeParse(o[k]); return x.success ? (x.data as Extras[K]) : undefined;
   };
-  return { currency: part("currency") ?? "", todos: part("todos") ?? [], lists: part("lists") ?? [], flights: part("flights") ?? [] };
+  return { currency: part("currency") ?? "", travellers: part("travellers") ?? 1, todos: part("todos") ?? [], lists: part("lists") ?? [], flights: part("flights") ?? [] };
 }
 
 export const uid = () =>
@@ -192,10 +203,10 @@ export const uid = () =>
     : Math.random().toString(36).slice(2, 14);
 
 export const newDay = (city = "", hotel = ""): Day => ({ id: uid(), city, hotel, notes: "", entries: [] });
-export const newItem = (t = ""): Item => ({ id: uid(), text: t, cost: null, costSource: "", optional: false, note: "" });
+export const newItem = (t = ""): Item => ({ id: uid(), text: t, cost: null, costSource: "", costEstimate: false, optional: false, note: "", closedDays: [], closedRanges: [], hours: "", infoChecked: false });
 export const newActivity = (t = "", title = ""): Activity => ({ id: uid(), kind: "activity", time: t, endTime: "", title, items: [], notes: "" });
 export const newTravel = (t = "", from = "", mode: TravelMode = "train"): Travel => ({
-  id: uid(), kind: "travel", time: t, arrive: "", from, to: "", mode, minutes: null, service: "", cost: null, link: "", booked: false, needsBooking: null, bookBy: "", costSource: "", notes: "",
+  id: uid(), kind: "travel", time: t, arrive: "", from, to: "", mode, minutes: null, minutesEstimate: false, service: "", cost: null, link: "", booked: false, needsBooking: null, bookBy: "", costSource: "", notes: "",
 });
 
 /* ---------- time ---------- */
@@ -439,8 +450,24 @@ export function travelLine(t: Travel, f: TimeFormat = "24h", _cur = ""): string 
   ].filter(Boolean).join("  ");
 }
 export function itemLine(it: Item, cur = ""): string {
-  return [it.optional ? "(maybe) " : "", it.text, it.cost != null ? ` (${fmtMoney(it.cost, cur)})` : ""].join("");
+  return [it.optional ? "(maybe) " : "", it.text, it.cost != null ? ` (${it.costEstimate ? "≈" : ""}${fmtMoney(it.cost, cur)})` : ""].join("");
 }
+
+/* ---------- opening days ---------- */
+export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const inRange = (md: string, r: { from: string; to: string }) => (r.from <= r.to ? md >= r.from && md <= r.to : md >= r.from || md <= r.to);
+/** Why this place is probably closed on `date` (a trip day), or "" if it should be open. */
+export function closedOn(it: Pick<Item, "closedDays" | "closedRanges">, date: Date | null): string {
+  if (!date) return "";
+  const wd = date.getUTCDay();
+  const md = date.toISOString().slice(5, 10);
+  const r = it.closedRanges.find((x) => inRange(md, x));
+  if (r) return `Usually closed ${fmtMD(r.from)}${r.from === r.to ? "" : ` – ${fmtMD(r.to)}`}`;
+  if (it.closedDays.includes(wd)) return `Usually closed on ${DAY_NAMES[wd]}s`;
+  return "";
+}
+const fmtMD = (md: string) => new Date(`2000-${md}T00:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short" });
 const timeLabel = (e: Entry, f: TimeFormat) => {
   const a = fmtTime(e.time, f);
   const b = e.kind === "activity" ? fmtTime(e.endTime, f) : "";

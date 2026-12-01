@@ -7,14 +7,14 @@ import { Check, IconBtn, MoneyField, cell } from "@/components/fields";
 import { useTrip } from "./context";
 
 export function TodoTab() {
-  const { trip, setExtras, cur, focus } = useTrip();
+  const { trip, setExtras, cur, focus, withUndo } = useTrip();
   const [draft, setDraft] = useState("");
   const [showDone, setShowDone] = useState(false);
   const today = useMemo(() => todayLocal(), []);
   const todos = trip.extras.todos;
 
   const set = (id: string, p: Partial<Todo>) => setExtras((x) => ({ ...x, todos: x.todos.map((t) => (t.id === id ? { ...t, ...p } : t)) }));
-  const remove = (id: string) => setExtras((x) => ({ ...x, todos: x.todos.filter((t) => t.id !== id) }));
+  const remove = (id: string) => { const t = trip.extras.todos.find((x) => x.id === id); if (t?.text.trim()) withUndo(`“${t.text.trim()}”`); setExtras((x) => ({ ...x, todos: x.todos.filter((t) => t.id !== id) })); };
   const add = () => {
     const text = draft.trim(); if (!text) return;
     setExtras((x) => ({ ...x, todos: [...x.todos, { id: uid(), text, done: false, due: "", link: "", cost: null }] }));

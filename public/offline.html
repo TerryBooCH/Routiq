@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Routiq · offline</title>
+<style>
+  :root { --bg:#f7f4ef; --surface:#fffdf9; --surface2:#f1ece4; --ink:#2b2620; --muted:#7a7066; --line:#e5ddd2; --accent:#c4622d; --sage:#5f7f6a; --bad:#b3412f; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1b1916; --surface:#24211d; --surface2:#2d2924; --ink:#f1ebe2; --muted:#a59a8d; --line:#3a352f; --accent:#e08a57; --sage:#8fb39b; --bad:#e0796a; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 900px; margin: 0 auto; padding: 18px 16px 60px; }
+  .banner { display:flex; gap:10px; align-items:center; flex-wrap:wrap; background:var(--surface2); border:1px solid var(--line); border-radius:14px; padding:10px 14px; font-size:14px; }
+  .banner b { color: var(--accent); }
+  button, a.btn { font: inherit; border:1px solid var(--line); background:var(--surface); color:var(--ink); border-radius:10px; padding:6px 12px; cursor:pointer; text-decoration:none; }
+  h1 { font-size: 28px; margin: 18px 0 2px; } h2 { font-size: 18px; margin: 22px 0 8px; }
+  .muted { color: var(--muted); } .small { font-size: 13px; }
+  .trips a { display:block; padding:12px 14px; border:1px solid var(--line); background:var(--surface); border-radius:14px; margin:8px 0; color:inherit; text-decoration:none; }
+  .day { display:grid; grid-template-columns: minmax(130px, 26%) 1fr; border:1px solid var(--line); border-top:0; background:var(--surface); }
+  .day:first-of-type { border-top:1px solid var(--line); border-radius:14px 14px 0 0; } .day:last-of-type { border-radius:0 0 14px 14px; }
+  .left { padding:12px; border-right:1px solid var(--line); } .right { padding:10px 12px; }
+  .left .date { font-weight:700; } .left .city { margin-top:4px; } .left .hotel { margin-top:6px; font-size:13px; color:var(--muted); }
+  .entry { margin: 0 0 10px; } .time { font-weight:700; font-variant-numeric: tabular-nums; margin-right:6px; }
+  .travel { color: var(--sage); font-style: italic; }
+  ul { margin: 2px 0 0 18px; padding: 0; } li { margin: 1px 0; }
+  .price { color: var(--muted); font-size: 13px; } .maybe { font-style: italic; color: var(--muted); }
+  .closed { color: var(--bad); font-size: 12px; font-weight:600; }
+  .note { font-size: 13px; color: var(--muted); white-space: pre-wrap; }
+  .card { border:1px solid var(--line); background:var(--surface); border-radius:14px; padding:10px 14px; margin:8px 0; }
+  @media (max-width: 560px) { .day { grid-template-columns: 1fr; } .left { border-right:0; border-bottom:1px solid var(--line); } }
+</style>
+</head>
+<body>
+<main>
+  <div class="banner">📴 <span><b>You're offline.</b> These are the copies of your trips saved on this device. You can read them; changes need a connection.</span>
+    <button onclick="location.reload()">Try again</button></div>
+  <div id="app"></div>
+</main>
+<script>
+(function () {
+  var $ = function (s) { return document.getElementById(s); };
+  var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
+  var read = function (k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
+  var prefs = read("routiq:offline:prefs", { timeFormat: "12h", currency: "$" });
+  var index = read("routiq:offline:index", []);
+  var ICON = { walk: "🚶", train: "🚆", subway: "🚇", shinkansen: "🚄", bus: "🚌", car: "🚗", taxi: "🚕", flight: "✈️", ferry: "⛴️", cablecar: "🚡", other: "➡️" };
+  var DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+  function toMin(hm) { var m = /^(\d{2}):(\d{2})$/.exec(hm || ""); return m ? +m[1] * 60 + +m[2] : null; }
+  function fmtTime(hm) {
+    var m = toMin(hm); if (m == null) return "";
+    if (prefs.timeFormat === "24h") return hm;
+    var h = Math.floor(m / 60), mi = m % 60;
+    return (h % 12 || 12) + ":" + String(mi).padStart(2, "0") + (h < 12 ? "am" : "pm");
+  }
+  function fmtDur(n) { if (n == null) return ""; return n < 60 ? n + " min" : Math.floor(n / 60) + "h" + (n % 60 ? " " + (n % 60) + "m" : ""); }
+  function dayDate(start, i) { if (!start) return null; var d = new Date(start + "T00:00:00Z"); if (isNaN(d)) return null; d.setUTCDate(d.getUTCDate() + i); return d; }
+  function fmtDay(d) { return d ? d.toLocaleDateString("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }) : ""; }
+  function money(n, cur) { return n == null ? "" : cur + Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 }); }
+  function arrive(t) { if (t.arrive) return t.arrive; var s = toMin(t.time); return s != null && t.minutes != null ? (function (x) { x = ((x % 1440) + 1440) % 1440; return String(Math.floor(x / 60)).padStart(2, "0") + ":" + String(x % 60).padStart(2, "0"); })(s + t.minutes) : ""; }
+  function closedOn(it, d) {
+    if (!d) return "";
+    var md = d.toISOString().slice(5, 10);
+    var r = (it.closedRanges || []).filter(function (x) { return x.from <= x.to ? md >= x.from && md <= x.to : md >= x.from || md <= x.to; })[0];
+    if (r) return "Usually closed " + r.from + " – " + r.to;
+    if ((it.closedDays || []).indexOf(d.getUTCDay()) >= 0) return "Usually closed on " + DAYS[d.getUTCDay()] + "s";
+    return "";
+  }
+
+  function list() {
+    if (!index.length) {
+      $("app").innerHTML = "<h1>No trips saved on this device</h1><p class='muted'>Open Routiq once while you have signal and your upcoming trips are saved here automatically.</p>";
+      return;
+    }
+    $("app").innerHTML = "<h1>Your trips</h1><div class='trips'>" + index.map(function (m) {
+      return "<a href='#" + esc(m.id) + "'><b>" + esc(m.title) + "</b><br><span class='muted small'>" + (m.startDate ? esc(fmtDay(dayDate(m.startDate, 0))) + " · " : "") + "saved " + esc(new Date(m.savedAt).toLocaleString()) + "</span></a>";
+    }).join("") + "</div>";
+  }
+
+  function trip(id) {
+    var t = read("routiq:offline:trip:" + id, null);
+    if (!t) { list(); return; }
+    var cur = (t.extras && t.extras.currency) || prefs.currency || "$";
+    var flights = (t.extras && t.extras.flights) || [];
+    var fl = function (leg, label) {
+      var xs = flights.filter(function (f) { return f.leg === leg; });
+      return xs.length ? "<h2>" + label + "</h2>" + xs.map(function (f) {
+        return "<div class='card'>✈️ <b>" + esc([f.airline, f.number].filter(Boolean).join(" ")) + "</b> " + esc([f.from, f.to].filter(Boolean).join(" → ")) +
+          "<br><span class='small muted'>" + esc([f.departDate && ("departs " + f.departDate + " " + fmtTime(f.departTime)), f.arriveDate && ("arrives " + f.arriveDate + " " + fmtTime(f.arriveTime)), f.bookingRef && ("ref " + f.bookingRef)].filter(Boolean).join(" · ")) + "</span>" +
+          (f.notes ? "<div class='note'>" + esc(f.notes) + "</div>" : "") + "</div>";
+      }).join("") : "";
+    };
+    var days = (t.days || []).map(function (d, i) {
+      var date = dayDate(t.startDate, i);
+      var right = (d.entries || []).map(function (e) {
+        var tm = fmtTime(e.time) + (e.kind === "activity" && e.endTime ? " – " + fmtTime(e.endTime) : "");
+        if (e.kind === "travel") {
+          var a = arrive(e);
+          return "<p class='entry travel'>" + (tm ? "<span class='time'>" + esc(tm) + "</span>" : "") + (ICON[e.mode] || "➡️") + " " + esc([e.from, e.to].filter(Boolean).join(" → ")) +
+            (e.service ? " · " + esc(e.service) : "") + (e.minutes != null ? " · " + (e.minutesEstimate ? "≈" : "") + fmtDur(e.minutes) : "") + (a ? " · arrive " + fmtTime(a) : "") +
+            (e.notes ? "<br><span class='note'>" + esc(e.notes) + "</span>" : "") + "</p>";
+        }
+        var items = (e.items || []).filter(function (x) { return (x.text || "").trim(); }).map(function (x) {
+          var c = closedOn(x, date);
+          return "<li class='" + (x.optional ? "maybe" : "") + "'>" + esc(x.text) + (x.cost != null ? " <span class='price'>(" + (x.costEstimate ? "≈" : "") + esc(money(x.cost, cur)) + ")</span>" : "") +
+            (x.optional ? " <span class='small'>· if there's time</span>" : "") + (c ? "<br><span class='closed'>⚠ " + esc(c) + "</span>" : "") +
+            (x.hours ? "<br><span class='small muted'>Usually open " + esc(x.hours) + "</span>" : "") + (x.note ? "<br><span class='note'>" + esc(x.note) + "</span>" : "") + "</li>";
+        }).join("");
+        return "<div class='entry'>" + (tm ? "<span class='time'>" + esc(tm) + "</span>" : "") + esc(e.title) + (items ? "<ul>" + items + "</ul>" : "") + (e.notes ? "<div class='note'>" + esc(e.notes) + "</div>" : "") + "</div>";
+      }).join("");
+      return "<section class='day'><div class='left'><div class='date'>" + esc(fmtDay(date) || "Day " + (i + 1)) + "</div>" + (d.city ? "<div class='city'>" + esc(d.city) + "</div>" : "") +
+        (d.hotel ? "<div class='hotel'>🏨 " + esc(d.hotel) + "</div>" : "") + (d.notes ? "<div class='note'>" + esc(d.notes) + "</div>" : "") + "</div><div class='right'>" + (right || "<span class='muted'>Nothing planned</span>") + "</div></section>";
+    }).join("");
+    var todos = ((t.extras && t.extras.todos) || []).filter(function (x) { return (x.text || "").trim(); });
+    var lists = ((t.extras && t.extras.lists) || []).filter(function (l) { return (l.items || []).some(function (x) { return (x.text || "").trim(); }); });
+    var meta = index.filter(function (m) { return m.id === id; })[0];
+    $("app").innerHTML = "<p><a class='btn' href='#list'>← All saved trips</a></p><h1>" + esc(t.title) + "</h1><p class='muted small'>Saved " + (meta ? esc(new Date(meta.savedAt).toLocaleString()) : "") + "</p>" +
+      fl("out", "Flight there") + "<h2>Day by day</h2><div>" + days + "</div>" + fl("back", "Flight home") +
+      (todos.length ? "<h2>To-do</h2><div class='card'><ul>" + todos.map(function (x) { return "<li>" + (x.done ? "✅ " : "⬜ ") + esc(x.text) + (x.due ? " <span class='small muted'>by " + esc(x.due) + "</span>" : "") + "</li>"; }).join("") + "</ul></div>" : "") +
+      lists.map(function (l) { return "<h2>" + esc(l.title || "List") + "</h2><div class='card'><ul>" + l.items.filter(function (x) { return (x.text || "").trim(); }).map(function (x) { return "<li>" + (x.done ? "✅ " : "⬜ ") + esc(x.text) + "</li>"; }).join("") + "</ul></div>"; }).join("");
+    window.scrollTo(0, 0);
+  }
+
+  function route() {
+    var h = location.hash.slice(1);
+    var id = h === "list" ? "" : h || (/^\/trips\/([^/?#]+)/.exec(location.pathname) || [])[1] || "";
+    if (id) trip(decodeURIComponent(id)); else list();
+  }
+  window.addEventListener("hashchange", route);
+  window.addEventListener("online", function () { if (!/offline\.html$/.test(location.pathname)) location.reload(); });
+  route();
+})();
+</script>
+</body>
+</html>

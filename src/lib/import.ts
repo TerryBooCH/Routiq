@@ -303,7 +303,7 @@ export function buildTrip(doc: DocModel, now = new Date()): ImportResult {
     }
   }
 
-  const extras: Extras = { currency: cur.currency, todos: parseTodos(todoLines, cur, now), lists: parseLists(doc.after) };
+  const extras: Extras = { currency: cur.currency, travellers: 1, todos: parseTodos(todoLines, cur, now), lists: parseLists(doc.after) };
   if (!days.length) warnings.push("No days found. Copy the whole Google Doc (Ctrl/⌘+A, then Ctrl/⌘+C) and paste again.");
   return { title: title || "Imported trip", startDate, days: days.slice(0, 120), extras, warnings };
 }

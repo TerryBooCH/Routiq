@@ -184,6 +184,10 @@ function buildAttention(trips: Trip[], today: string | null): Attention[] {
       out.push({ key: `${t.id}-${td.id}`, title: td.text, sub: `${t.title}${n != null ? ` · ${when(n)}` : ""}`, href: `/trips/${t.id}?tab=todo`,
         tone: n != null && n < 0 ? "bad" : n != null && n <= 7 ? "warn" : "muted", icon: <CalendarClock className="size-4" />, sort: n ?? 9999 });
     }
+    for (const c of t.closed ?? []) {
+      out.push({ key: `${t.id}-closed-${c.day}-${c.place}`, title: `${c.place} is ${c.why[0].toLowerCase()}${c.why.slice(1)} that day`, sub: `${t.title} · planned for ${fmtDay(new Date(Date.parse(`${t.startDate}T00:00:00Z`) + c.day * 86_400_000), { weekday: "short", day: "numeric", month: "short" })}`,
+        href: `/trips/${t.id}#day-${c.day + 1}`, tone: "bad", icon: <CircleAlert className="size-4" />, sort: -900 });
+    }
     if (t.clashes > 0) out.push({ key: `${t.id}-clash`, title: `${t.clashes} timing clash${t.clashes > 1 ? "es" : ""} in your plan`, sub: t.title, href: `/trips/${t.id}`, tone: "bad", icon: <CircleAlert className="size-4" />, sort: -1000 });
   }
   return out.sort((a, b) => a.sort - b.sort);

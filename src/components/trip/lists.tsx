@@ -6,7 +6,7 @@ import { Check, IconBtn, cell } from "@/components/fields";
 import { useTrip } from "./context";
 
 export function ListsTab() {
-  const { trip, setExtras, focus } = useTrip();
+  const { trip, setExtras, focus, withUndo } = useTrip();
   const lists = trip.extras.lists;
   const cities = [...new Set(trip.days.map((d) => baseCity(d.city)).filter(Boolean))];
   const missing = cities.filter((c) => !lists.some((l) => l.title.trim().toLowerCase() === c.toLowerCase()));
@@ -19,7 +19,7 @@ export function ListsTab() {
   };
   const addForCities = () => setExtras((x) => ({ ...x, lists: [...x.lists, ...missing.map((c) => ({ id: uid(), title: c, items: [] }))] }));
   const removeList = (l: List) => {
-    if (l.items.some((i) => i.text.trim()) && !confirm(`Delete the list "${l.title || "Untitled"}"?`)) return;
+    withUndo(`the list “${l.title || "Untitled"}”`);
     setExtras((x) => ({ ...x, lists: x.lists.filter((y) => y.id !== l.id) }));
   };
 
@@ -75,7 +75,7 @@ export function ListsTab() {
                           }
                         }}
                         className={cn(cell, "flex-1 text-sm", it.done && "text-muted line-through")} />
-                      <IconBtn label="Remove item" onClick={() => setList(l.id, (x) => ({ ...x, items: x.items.filter((y) => y.id !== it.id) }))} className="opacity-0 group-hover/li:opacity-100 focus:opacity-100"><X className="size-3.5" /></IconBtn>
+                      <IconBtn label="Remove item" onClick={() => { if (it.text.trim()) withUndo(`“${it.text.trim()}”`); setList(l.id, (x) => ({ ...x, items: x.items.filter((y) => y.id !== it.id) })); }} className="opacity-0 group-hover/li:opacity-100 focus:opacity-100"><X className="size-3.5" /></IconBtn>
                     </li>
                   ))}
                 </ul>

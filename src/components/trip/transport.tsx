@@ -1,5 +1,6 @@
 "use client";
-import { ArrowRight, Clock, Navigation, Plus, Ticket } from "lucide-react";
+import { ArrowRight, Clock, Loader2, Navigation, Plus, Ticket } from "lucide-react";
+import { useTravelTimes } from "./lookups";
 import { cn } from "@/lib/client/api";
 import {
   type Travel, MODE_LABEL, baseCity, dayDate, fmtDay, fmtDuration, fmtTime, mapsDirections, newTravel, travelArrive, travelMinutes,
@@ -11,7 +12,8 @@ import { ModeIcon } from "@/components/mode-icon";
 type Leg = { t: Travel; day: number };
 
 export function TransportTab() {
-  const { trip, setDays, fmt, goToDay, defaultMode } = useTrip();
+  const { trip, setDays, fmt, goToDay, defaultMode, fareLookup } = useTrip();
+  const times = useTravelTimes();
 
   const legs: Leg[] = trip.days.flatMap((d, i) => d.entries.flatMap((e) => (e.kind === "travel" ? [{ t: e, day: i }] : [])));
   const mins = legs.reduce((n, l) => n + (travelMinutes(l.t) ?? 0), 0);
@@ -45,7 +47,14 @@ export function TransportTab() {
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <Card icon={<Ticket className="size-4" />} label="Rides"><span className="font-display text-2xl">{legs.length}</span>
-          {noTime > 0 && <span className="mt-1 block text-xs text-muted">{noTime} without a travel time yet</span>}</Card>
+          {noTime > 0 && <span className="mt-1 block text-xs text-muted">{noTime} without a travel time yet</span>}
+          {fareLookup && times.legs.length > 0 && (
+            <button onClick={() => void times.run()} disabled={!!times.state?.busy} className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-lg bg-surface px-2.5 text-xs font-bold text-accent ring-1 ring-line hover:ring-accent disabled:opacity-60">
+              {times.state?.busy ? <Loader2 className="size-3.5 animate-spin" /> : <Clock className="size-3.5" />}{times.state?.busy ? "Estimating…" : `Fill ${times.legs.length} travel time${times.legs.length === 1 ? "" : "s"}`}
+            </button>
+          )}
+          {times.state?.msg && <span className="mt-1 block text-xs text-muted">{times.state.msg}</span>}
+        </Card>
         <Card icon={<Clock className="size-4" />} label="Time on the move"><span className="font-display text-2xl">{mins ? fmtDuration(mins) : "Not set"}</span></Card>
         <Card icon={<ArrowRight className="size-4" />} label="Longest ride">
           <span className="block truncate font-display text-2xl">{longest && travelMinutes(longest.t) ? `${fmtDuration(travelMinutes(longest.t))}` : "Not set"}</span>
@@ -101,7 +110,7 @@ export function TransportTab() {
                     <span className="font-medium">{[t.from, t.to].filter(Boolean).join(" → ") || MODE_LABEL[t.mode]}</span>
                     {gm && <a href={gm} target="_blank" rel="noreferrer" className="ml-1.5 inline-flex translate-y-0.5 text-accent" title="Check on Google Maps" aria-label="Check on Google Maps"><Navigation className="size-3.5" /></a>}
                   </td>
-                  <td className="px-2 py-2 whitespace-nowrap text-muted">{fmtDuration(travelMinutes(t)) || "?"}</td>
+                  <td className="px-2 py-2 whitespace-nowrap text-muted" title={t.minutesEstimate ? "AI estimate" : undefined}>{t.minutesEstimate && t.minutes != null ? "≈" : ""}{fmtDuration(travelMinutes(t)) || "?"}</td>
                   <td className="px-2 py-1"><input value={t.service} onChange={(e) => upd(t.id, { service: e.target.value })} placeholder="Add" maxLength={200} aria-label="Bus or train" className={cn(cell, "min-w-32")} /></td>
                 </tr>
               );
@@ -109,7 +118,7 @@ export function TransportTab() {
           </tbody>
         </table>
       </div>
-      <p className="text-sm text-muted">Tip: “Check on Google Maps” opens the route. Read off how long it takes and type it into the ride (like <b>1h20</b>). The arrival time and any clashes update by themselves.</p>
+      <p className="text-sm text-muted">Tip: “Check on Google Maps” opens the route. Read off how long it takes and type it into the ride (like <b>1h20</b>), or use “Fill travel times” for estimates (marked ≈). The arrival time and any clashes update by themselves.</p>
     </div>
   );
 }

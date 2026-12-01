@@ -3,9 +3,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft, ArrowRight, Check, ClipboardCopy, CloudOff, CopyPlus, Loader2, MapPin, MoreHorizontal, Printer, Trash2, UtensilsCrossed, ListChecks, CalendarDays, TrainFront, Share2,
+  ArrowLeft, ArrowRight, Check, ClipboardCopy, CloudOff, CopyPlus, Loader2, MapPin, MoreHorizontal, Printer, Trash2, UtensilsCrossed, ListChecks, CalendarDays, TrainFront, Share2, Wallet, Undo2,
 } from "lucide-react";
-import { api, cn } from "@/lib/client/api";
+import { ApiError, api, cn } from "@/lib/client/api";
+import { merge3 } from "@/lib/merge";
+import { removeOffline, saveOffline } from "@/lib/client/offline";
+import { CostsTab } from "./costs";
 import { type Day, type Extras, costs, fmtDuration, fmtMoney, fmtRange, liftFlights, stays, toHtmlTable, toPlainText, travelMinutes } from "@/lib/itinerary";
 import { usePrefs } from "@/components/prefs";
 import { TripContext, type TripState } from "./context";
@@ -16,15 +19,16 @@ import { ListsTab } from "./lists";
 import { ShareDialog } from "./share";
 
 type SaveState = "saved" | "dirty" | "saving" | "error";
-type Tab = "itinerary" | "transport" | "todo" | "lists";
+type Tab = "itinerary" | "transport" | "costs" | "todo" | "lists";
 const TABS: { id: Tab; label: string; icon: typeof CalendarDays }[] = [
   { id: "itinerary", label: "Day by day", icon: CalendarDays },
   { id: "transport", label: "Getting around", icon: TrainFront },
+  { id: "costs", label: "Costs", icon: Wallet },
   { id: "todo", label: "To-do", icon: ListChecks },
   { id: "lists", label: "Food & lists", icon: UtensilsCrossed },
 ];
 
-export function TripEditor({ id, initial, initialTab, fareLookup = false, shareToken = null }: { id: string; initial: TripState; initialTab: Tab; fareLookup?: boolean; shareToken?: string | null }) {
+export function TripEditor({ id, initial, initialTab, initialUpdatedAt, fareLookup = false, shareToken = null }: { id: string; initial: TripState; initialTab: Tab; initialUpdatedAt: string; fareLookup?: boolean; shareToken?: string | null }) {
   const [shareOpen, setShareOpen] = useState(false);
   const router = useRouter();
   const { prefs } = usePrefs();
@@ -33,6 +37,8 @@ export function TripEditor({ id, initial, initialTab, fareLookup = false, shareT
   const [save, setSave] = useState<SaveState>("saved");
   const [saveError, setSaveError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [undo, setUndo] = useState<{ label: string; snapshot: TripState } | null>(null);
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingFocus = useRef<string | null>(null);
 
   const setTab = (t: Tab) => {
@@ -41,20 +47,38 @@ export function TripEditor({ id, initial, initialTab, fareLookup = false, shareT
     history.replaceState(null, "", u);
   };
 
-  /* ---------- autosave (versioned, so nothing typed during a save is lost) ---------- */
+  /* ---------- autosave (versioned, so nothing typed during a save is lost) ----------
+   * Every save says which version it started from (baseUpdatedAt). If the trip was saved from another
+   * device in between, the server answers 409 with its version, and we merge both instead of overwriting. */
   const latest = useRef(trip); latest.current = trip;
   const version = useRef(0), savedVersion = useRef(0), inFlight = useRef(false), first = useRef(true);
+  const base = useRef<{ updatedAt: string; data: TripState }>({ updatedAt: initialUpdatedAt, data: initial });
   const savedTitle = useRef(initial.title + initial.startDate + initial.days.length);
   const payload = () => ({ ...latest.current, title: latest.current.title.trim() || "Untitled trip" });
 
   const flush = useCallback(async () => {
     if (inFlight.current) return;
     inFlight.current = true; setSave("saving");
+    let merges = 0;
     try {
       while (savedVersion.current < version.current) {
         const v = version.current;
-        await api(`/api/plans/${id}`, { method: "PUT", body: payload() });
-        savedVersion.current = v;
+        const sent = latest.current;
+        try {
+          const r = await api<{ updatedAt: string }>(`/api/plans/${id}`, { method: "PUT", body: { ...payload(), baseUpdatedAt: base.current.updatedAt } });
+          base.current = { updatedAt: r.updatedAt, data: sent };
+          savedVersion.current = v;
+          saveOffline(id, sent, r.updatedAt);
+        } catch (e) {
+          const cur = e instanceof ApiError && e.status === 409 ? (e.body?.current as (TripState & { updatedAt: string }) | undefined) : undefined;
+          if (!cur || merges++ >= 3) throw e;
+          const theirs: TripState = { title: cur.title, startDate: cur.startDate, days: cur.days, extras: cur.extras };
+          const { value, conflicts } = merge3(base.current.data, latest.current, theirs);
+          base.current = { updatedAt: String(cur.updatedAt), data: theirs };
+          latest.current = value; version.current += 1;
+          first.current = true; setTrip(value); // shown at once; the loop saves it
+          flash(conflicts ? `Merged with changes made on another device (${conflicts} field${conflicts > 1 ? "s" : ""} changed on both: kept yours)` : "Merged with changes made on another device");
+        }
       }
       setSaveError(null); setSave("saved");
       const sig = latest.current.title + latest.current.startDate + latest.current.days.length;
@@ -62,7 +86,27 @@ export function TripEditor({ id, initial, initialTab, fareLookup = false, shareT
     } catch (e) {
       setSave("error"); setSaveError(e instanceof Error ? e.message : "Could not save");
     } finally { inFlight.current = false; }
-  }, [id, router]);
+  }, [id, router]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // back on this tab/device: pick up changes saved elsewhere (only when nothing here is waiting to save)
+  useEffect(() => {
+    saveOffline(id, initial, initialUpdatedAt);
+    const check = async () => {
+      if (document.visibilityState !== "visible" || inFlight.current || savedVersion.current < version.current) return;
+      try {
+        const cur = await api<TripState & { updatedAt: string }>(`/api/plans/${id}`);
+        if (String(cur.updatedAt) === base.current.updatedAt || inFlight.current || savedVersion.current < version.current) return;
+        const theirs: TripState = { title: cur.title, startDate: cur.startDate, days: cur.days, extras: cur.extras };
+        base.current = { updatedAt: String(cur.updatedAt), data: theirs };
+        first.current = true; setTrip(theirs);
+        saveOffline(id, theirs, String(cur.updatedAt));
+        flash("Updated with changes made on another device");
+      } catch { /* offline: keep what we have */ }
+    };
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", check);
+    return () => { document.removeEventListener("visibilitychange", check); window.removeEventListener("focus", check); };
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (first.current) { first.current = false; return; }
@@ -84,7 +128,7 @@ export function TripEditor({ id, initial, initialTab, fareLookup = false, shareT
   useEffect(() => {
     const onLeave = (e: BeforeUnloadEvent) => {
       if (savedVersion.current >= version.current) return;
-      fetch(`/api/plans/${id}`, { method: "PUT", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload()) }).catch(() => {});
+      fetch(`/api/plans/${id}`, { method: "PUT", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload(), baseUpdatedAt: base.current.updatedAt }) }).catch(() => {});
       e.preventDefault();
     };
     window.addEventListener("beforeunload", onLeave);
@@ -105,10 +149,29 @@ export function TripEditor({ id, initial, initialTab, fareLookup = false, shareT
     setTab("itinerary");
     requestAnimationFrame(() => document.getElementById(`day-${i + 1}`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Call right before removing something: remembers the trip as it is, and offers Undo for 10 seconds. */
+  const withUndo = useCallback((label: string) => {
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    setUndo({ label, snapshot: latest.current });
+    undoTimer.current = setTimeout(() => setUndo(null), 10_000);
+  }, []);
+  const doUndo = useCallback(() => {
+    setUndo((u) => { if (u) setTrip(u.snapshot); return null; });
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+  }, []);
+  useEffect(() => {
+    if (!undo) return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !el.closest("input, textarea, [contenteditable]")) { e.preventDefault(); doUndo(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [undo, doUndo]);
   const ctx = useMemo(() => ({
     trip, setDays, setExtras, fmt: prefs.timeFormat, cur, showGaps: prefs.showGaps, defaultMode: prefs.defaultMode, fareLookup,
-    focus: (k: string) => { pendingFocus.current = k; }, goToDay,
-  }), [trip, setDays, setExtras, prefs.timeFormat, prefs.showGaps, prefs.defaultMode, fareLookup, cur, goToDay]);
+    focus: (k: string) => { pendingFocus.current = k; }, goToDay, withUndo,
+  }), [trip, setDays, setExtras, prefs.timeFormat, prefs.showGaps, prefs.defaultMode, fareLookup, cur, goToDay, withUndo]);
 
   // jump to #day-N from links
   useEffect(() => {
@@ -148,7 +211,7 @@ export function TripEditor({ id, initial, initialTab, fareLookup = false, shareT
   }
   async function remove() {
     if (!confirm(`Delete "${trip.title}"? This can't be undone.`)) return;
-    try { await api(`/api/plans/${id}`, { method: "DELETE" }); savedVersion.current = version.current; router.push("/trips"); router.refresh(); }
+    try { await api(`/api/plans/${id}`, { method: "DELETE" }); removeOffline(id); savedVersion.current = version.current; router.push("/trips"); router.refresh(); }
     catch (e) { flash(e instanceof Error ? e.message : "Could not delete"); }
   }
 
@@ -233,11 +296,17 @@ export function TripEditor({ id, initial, initialTab, fareLookup = false, shareT
         <div className="mt-5">
           {tab === "itinerary" && <ItineraryTab />}
           {tab === "transport" && <TransportTab />}
+          {tab === "costs" && <CostsTab />}
           {tab === "todo" && <TodoTab />}
           {tab === "lists" && <ListsTab />}
         </div>
 
-        {toast && (
+        {undo ? (
+          <div role="status" className="no-print fixed inset-x-0 bottom-6 z-50 mx-auto flex w-fit max-w-[90vw] items-center gap-3 rounded-xl bg-ink py-2 pl-4 pr-2 text-sm text-bg shadow-lg">
+            <span>Removed {undo.label}</span>
+            <button onClick={doUndo} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-bg/15 px-3 font-semibold hover:bg-bg/25"><Undo2 className="size-4" />Undo</button>
+          </div>
+        ) : toast && (
           <div role="status" className="no-print fixed inset-x-0 bottom-6 z-50 mx-auto w-fit max-w-[90vw] rounded-xl bg-ink px-4 py-2.5 text-sm text-bg shadow-lg">{toast}</div>
         )}
       </div>

@@ -13,13 +13,13 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
-const { lookupEntries, lookupOne } = await import("@/server/prices");
+const { lookupEntries, lookupOne, _resetWebRefused } = await import("@/server/prices");
 const { POOLS } = await import("@/server/ai/pool");
 
 const AI = { keys: { gemini: ["key-test-1234"] } };
 const geminiOk = (text: string) => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] }, groundingMetadata: { groundingChunks: [{ web: { uri: "https://g.example/src", title: "src" } }] } }] }), { status: 200 });
 
-afterEach(() => { vi.unstubAllGlobals(); store.clear(); for (const p of Object.values(POOLS)) { p.rests.clear(); p.used.clear(); } });
+afterEach(() => { vi.unstubAllGlobals(); store.clear(); _resetWebRefused(); for (const p of Object.values(POOLS)) { p.rests.clear(); p.used.clear(); p.goneModels.clear(); p.busy.clear(); } });
 
 describe("entry prices, efficiently", () => {
   it("asks for every place in a city in ONE request, and each place only once", async () => {
@@ -87,19 +87,51 @@ describe("entry prices, efficiently", () => {
     expect(models.slice(0, 3)).toEqual(["gemini-3.6-flash", "gemini-3.6-flash", "gemini-3.8-flash"]);
   });
 
-  it("falls back to AI estimates when web search is refused on every key and model", async () => {
+  it("when web search is refused everywhere: Wikivoyage listings first, AI estimates for the rest, and web search isn't tried again", async () => {
     const asked: { search: boolean; text: string }[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+    const wiki: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("wikivoyage")) {
+        wiki.push(url);
+        const u = new URL(url);
+        if (u.searchParams.get("list") === "search") return new Response(JSON.stringify({ query: { search: [{ title: "Singapore/Marina Bay" }] } }));
+        return new Response(JSON.stringify({ query: { pages: [{ title: "Singapore/Marina Bay", revisions: [{ slots: { main: { content:
+          "==See==\n* {{see | name=Gardens by the Bay | alt= | hours=Domes 9AM-9PM | price=Domes: adults $53 | content=Huge [[garden]].}}\n* {{see | name=Merlion Park | price=Free}}" } } }] }] } }));
+      }
       const b = JSON.parse(String(init?.body));
       asked.push({ search: !!b.tools, text: b.contents[0].parts[0].text });
-      return b.tools ? billing429() : geminiOk('[{"n":1,"found":true,"amount":25,"currency":"SGD","note":"adult","source":"https://made-up.example"}]');
+      return b.tools ? billing429() : geminiOk('[{"n":1,"found":true,"amount":53,"currency":"SGD","note":"Domes","source":"wikivoyage","closedDays":[],"hours":"9:00–21:00"},{"n":2,"found":true,"amount":40,"currency":"SGD","source":"knowledge","closedDays":["Mon"],"closedDates":[{"from":"12-31","to":"1-1"}]}]');
     }));
-    const r = await lookupEntries({ keys: { gemini: ["key-a-1111"] } }, [{ place: "Gardens by the Bay domes", city: "Singapore" }], "SGD");
-    expect(r.results[0]).toMatchObject({ found: true, amount: 25, estimate: true, sources: [] });
-    expect(r.results[0].found && r.results[0].note).toMatch(/^Estimate, not checked online/);
+    const ai = { keys: { gemini: ["key-a-1111"] } };
+    const r = await lookupEntries(ai, [{ place: "Gardens by the Bay", city: "Singapore" }, { place: "Secret Museum", city: "Singapore" }], "SGD");
+    expect(r.results[0]).toMatchObject({ found: true, amount: 53, origin: "wikivoyage", sources: [{ url: "https://en.wikivoyage.org/wiki/Singapore/Marina_Bay" }], info: { hours: "9:00–21:00" } });
+    expect(r.results[0].found && r.results[0].estimate).toBeFalsy();
+    expect(r.results[1]).toMatchObject({ found: true, amount: 40, estimate: true, origin: "knowledge", info: { closedDays: [1], closedRanges: [{ from: "12-31", to: "01-01" }] } });
     const plain = asked.filter((a) => !a.search);
     expect(plain).toHaveLength(1);
-    expect(plain[0].text).toMatch(/^Without browsing/);
+    expect(plain[0].text).toContain("Wikivoyage: Gardens by the Bay — price: Domes: adults $53 — hours: Domes 9AM-9PM");
+    expect(wiki.length).toBeGreaterThan(0);
+
+    // next lookup: web search isn't tried again until the daily reset
+    asked.length = 0;
+    await lookupEntries(ai, [{ place: "Merlion Park", city: "Singapore" }], "SGD");
+    expect(asked.every((a) => !a.search)).toBe(true);
+  });
+
+  it("re-check looks estimates up again instead of reusing them", async () => {
+    let calls = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("wikivoyage")) return new Response(JSON.stringify({ query: { search: [] } }));
+      if (JSON.parse(String(init?.body)).tools) return billing429();
+      calls++; return geminiOk('[{"n":1,"found":true,"amount":9,"source":"knowledge"}]');
+    }));
+    _resetWebRefused();
+    const ai = { keys: { gemini: ["key-z-9999"] } };
+    await lookupEntries(ai, [{ place: "Thing", city: "X" }], "$");
+    const before = calls;
+    await lookupEntries(ai, [{ place: "Thing", city: "X" }], "$");
+    expect(calls).toBe(before); // remembered
+    await lookupEntries(ai, [{ place: "Thing", city: "X" }], "$", { recheck: true });
+    expect(calls).toBeGreaterThan(before);
   });
 });
-

@@ -6,8 +6,9 @@ import { Home, LogOut, Luggage, Menu, Moon, Plus, Route, Settings, Sun, X } from
 import { api, cn } from "@/lib/client/api";
 import { daysBetween, fmtRange, todayLocal } from "@/lib/itinerary";
 import { usePrefs } from "@/components/prefs";
+import { clearOffline, offlineUpdatedAt, saveOffline, saveOfflinePrefs } from "@/lib/client/offline";
 
-export type NavTrip = { id: string; title: string; startDate: string | null; dayCount: number };
+export type NavTrip = { id: string; title: string; startDate: string | null; dayCount: number; updatedAt?: string };
 
 function tripStatus(t: NavTrip, today: string): "now" | "soon" | "past" | "undated" {
   if (!t.startDate) return "undated";
@@ -33,6 +34,7 @@ export function AppShell({ trips, children }: { trips: NavTrip[]; children: Reac
   const [today, setToday] = useState<string | null>(null);
   useEffect(() => setToday(todayLocal()), []);
   useEffect(() => setOpen(false), [pathname]);
+  useOfflineSync(trips, today);
 
   const nav = (
     <SidebarContent trips={today ? sortTrips(trips, today) : trips} today={today} pathname={pathname} />
@@ -87,7 +89,7 @@ function SidebarContent({ trips, today, pathname }: { trips: NavTrip[]; today: s
     setPrefs(next);
     api("/api/settings", { method: "PUT", body: { prefs: { theme: next.theme } } }).catch(() => {});
   };
-  const logout = async () => { await api("/api/auth/logout", { method: "POST" }).catch(() => {}); location.href = "/login"; };
+  const logout = async () => { clearOffline(); await api("/api/auth/logout", { method: "POST" }).catch(() => {}); location.href = "/login"; };
   const initials = user.name.split(/\s+/).map((s) => s[0]).join("").slice(0, 2).toUpperCase() || "?";
 
   return (
@@ -146,4 +148,30 @@ function SidebarContent({ trips, today, pathname }: { trips: NavTrip[]; today: s
       </div>
     </div>
   );
+}
+
+/**
+ * Keep offline copies of upcoming / current trips and the most recently edited ones up to date, so they
+ * open without signal (see /offline.html). Only trips whose copy is out of date are downloaded.
+ */
+function useOfflineSync(trips: NavTrip[], today: string | null) {
+  const { prefs } = usePrefs();
+  useEffect(() => { saveOfflinePrefs({ timeFormat: prefs.timeFormat, currency: prefs.currency }); }, [prefs.timeFormat, prefs.currency]);
+  useEffect(() => {
+    if (!today || !navigator.onLine) return;
+    const soon = trips.filter((t) => t.startDate && daysBetween(today, t.startDate) + t.dayCount >= 0); // not over yet
+    const want = [...new Map([...soon, ...trips.slice(0, 5)].map((t) => [t.id, t])).values()].slice(0, 12);
+    const stale = want.filter((t) => !t.updatedAt || offlineUpdatedAt(t.id) !== t.updatedAt);
+    let cancelled = false;
+    (async () => {
+      for (const t of stale) {
+        if (cancelled) return;
+        try {
+          const p = await api<{ title: string; startDate: string | null; days: unknown; extras: unknown; updatedAt: string }>(`/api/plans/${t.id}`);
+          saveOffline(t.id, p, String(p.updatedAt));
+        } catch { /* try again next time */ }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [trips, today]);
 }

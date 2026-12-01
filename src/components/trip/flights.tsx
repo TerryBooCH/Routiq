@@ -7,7 +7,7 @@ import { useTrip } from "./context";
 
 /** "Flight there" (before day 1) or "Flight home" (after the last day): kept apart from the daily plan. */
 export function FlightsSection({ leg }: { leg: Flight["leg"] }) {
-  const { trip, setExtras, focus } = useTrip();
+  const { trip, setExtras, focus, withUndo } = useTrip();
   const all = trip.extras.flights ?? [];
   const mine = all.filter((f) => f.leg === leg);
   const title = leg === "out" ? "Flight there" : "Flight home";
@@ -23,7 +23,7 @@ export function FlightsSection({ leg }: { leg: Flight["leg"] }) {
     return { ...x, flights: [...(x.flights ?? []), f] };
   });
   const upd = (id: string, p: Partial<Flight>) => setExtras((x) => ({ ...x, flights: (x.flights ?? []).map((f) => (f.id === id ? { ...f, ...p } : f)) }));
-  const remove = (id: string) => setExtras((x) => ({ ...x, flights: (x.flights ?? []).filter((f) => f.id !== id) }));
+  const remove = (id: string) => { withUndo("a flight"); setExtras((x) => ({ ...x, flights: (x.flights ?? []).filter((f) => f.id !== id) })); };
 
   if (!mine.length) {
     return (

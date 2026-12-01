@@ -1,86 +1,29 @@
 "use client";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowDown, ArrowUp, BedDouble, ChevronDown, CircleHelp, CopyPlus, Map as MapIcon, MapPin, MoreHorizontal, Navigation, Plus, SortAsc,
   StickyNote, Trash2, TriangleAlert, X, Clock, Hourglass, PlaneTakeoff, Loader2, Search,
 } from "lucide-react";
-import { api, cn } from "@/lib/client/api";
+import { cn } from "@/lib/client/api";
 import {
   type Activity, type Day, type Entry, type Gap, type Item, type Travel, type TravelMode,
-  MODE_LABEL, TRAVEL_MODES, analyseDay, baseCity, dayDate, fmtDay, isLastDay, fmtDuration, fmtTime, lastPlace, mapsDayRoute, mapsDirections, mapsSearch,
+  MODE_LABEL, TRAVEL_MODES, analyseDay, baseCity, closedOn, dayDate, fmtDay, isLastDay, fmtDuration, fmtTime, lastPlace, mapsDayRoute, mapsDirections, mapsSearch,
   newActivity, newDay, newItem, newTravel, nextStart, sortByTime, travelArrive, travelMinutes, uid,
 } from "@/lib/itinerary";
 import { AutoText, AutoWidth, DurationField, IconBtn, MoneyField, TimeField, cell } from "@/components/fields";
 import { Menu } from "./trip-editor";
 import { ModeIcon } from "@/components/mode-icon";
 import { move, useTrip } from "./context";
-import { FareButton, type FareResult } from "./fare";
+import { FareButton } from "./fare";
+import { LookupBar, patchFor, type PlaceResult } from "./lookups";
 
-/** Rows that aren't places you pay to enter: never looked up. */
-const NOT_A_PLACE = /^(breakfast|brunch|lunch|dinner|supper|snacks?|coffee|meal|eat|food|rest|nap|sleep|free time|free|shopping|shop|pack(ing)?|shower|check[- ]?(in|out)|hotel|airport|walk(ing)?|wander|explore|travel|commute|drive|flight|train|bus|taxi)\b.{0,25}$/i;
 import { FlightsSection } from "./flights";
 
 /* ================================================================== */
 
 export function ItineraryTab() {
-  const { trip, setDays, focus, goToDay, fareLookup, cur } = useTrip();
+  const { trip, setDays, focus, goToDay } = useTrip();
   const { days, startDate } = trip;
-  const [finding, setFinding] = useState<{ done: number; of: number; found: number; estimates?: number; why?: string } | null>(null);
-
-  // Places without an entry price, once each (the same place on two days is looked up once).
-  // Skipped: rows already priced, things that aren't places to enter, and places already tried this visit.
-  const tried = useRef(new Set<string>());
-  const unpriced = useMemo(() => {
-    const groups = new Map<string, { place: string; city: string; ids: string[] }>();
-    for (const d of days) for (const e of d.entries) {
-      if (e.kind !== "activity") continue;
-      for (const it of e.items) {
-        const place = it.text.trim();
-        if (!place || it.cost != null || NOT_A_PLACE.test(place)) continue;
-        const city = baseCity(d.city);
-        const k = `${place.toLowerCase()}|${city.toLowerCase()}`;
-        if (tried.current.has(k)) continue;
-        const g = groups.get(k) ?? { place, city, ids: [] };
-        g.ids.push(it.id); groups.set(k, g);
-      }
-    }
-    return [...groups.entries()].map(([key, g]) => ({ key, ...g }));
-  }, [days, finding]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const findPrices = async () => {
-    const todo = unpriced.slice();
-    if (!todo.length) return;
-    // same-city places go together, up to 8 per request; two requests run at once
-    const byCity = new Map<string, typeof todo>();
-    for (const t of todo) byCity.set(t.city.toLowerCase(), [...(byCity.get(t.city.toLowerCase()) ?? []), t]);
-    const batches = [...byCity.values()].flatMap((g) => Array.from({ length: Math.ceil(g.length / 8) }, (_, i) => g.slice(i * 8, i * 8 + 8)));
-    let found = 0, done = 0, estimates = 0, why = "", stop = false;
-    setFinding({ done: 0, of: todo.length, found: 0 });
-
-    const run = async (batch: typeof todo) => {
-      if (stop) return;
-      try {
-        const r = await api<{ results: FareResult[] }>("/api/lookup/prices", { method: "POST", body: { places: batch.map((b) => ({ place: b.place, city: b.city })), currency: cur } });
-        const prices = new Map<string, { cost: number; costSource: string }>();
-        batch.forEach((b, i) => {
-          const x = r.results[i];
-          if (x && !/search failed|no-key/i.test(x.found ? "" : x.note)) tried.current.add(b.key); // failures can be retried
-          if (x?.found) { found++; if (x.estimate) estimates++; for (const id of b.ids) prices.set(id, { cost: x.amount, costSource: x.sources[0]?.url ?? "" }); }
-          else if (x?.note && x.note !== "no-key") why = x.note;
-        });
-        if (prices.size) setDays((ds) => ds.map((d) => ({ ...d, entries: d.entries.map((e) => e.kind === "activity" ? { ...e, items: e.items.map((it) => (prices.has(it.id) ? { ...it, ...prices.get(it.id)! } : it)) } : e) })));
-      } catch (e) { why = e instanceof Error ? e.message : "Lookup failed"; }
-      done += batch.length;
-      // the search itself is down or the daily limit is hit: stop instead of failing every place
-      if (!found && /search failed|limit/i.test(why)) stop = true;
-      setFinding({ done: stop ? todo.length : done, of: todo.length, found });
-    };
-    const queue = batches.slice();
-    await Promise.all([0, 1].map(async () => { while (queue.length && !stop) await run(queue.shift()!); }));
-    setFinding({ done: todo.length, of: todo.length, found, estimates, why: found < todo.length && why ? why : undefined });
-    setTimeout(() => setFinding(null), estimates ? 15000 : 8000);
-  };
-
   const addDay = (after = days.length - 1) => setDays((ds) => {
     const prev = ds[after];
     const atEnd = after === ds.length - 1;
@@ -109,21 +52,7 @@ export function ItineraryTab() {
         </div>
       )}
 
-      {fareLookup && (unpriced.length > 0 || finding) && (
-        <div className="no-print mb-3 flex justify-end">
-          <button onClick={() => void findPrices()} disabled={!!finding} title="Search online for the adult entry price of every place that has no price yet"
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-surface px-3 text-sm font-bold text-accent ring-1 ring-line hover:ring-accent disabled:opacity-70">
-            {finding && finding.done < finding.of ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
-            {finding ? (finding.done < finding.of ? `Finding prices… ${finding.done} of ${finding.of} done` : `Added ${finding.found} of ${finding.of} prices`) : `Find entry prices (${unpriced.length} place${unpriced.length === 1 ? "" : "s"})`}
-          </button>
-          {finding && finding.done >= finding.of && (finding.estimates || finding.why) && (
-            <span className="ml-2 max-w-md self-center text-xs text-muted">
-              {finding.estimates ? `${finding.estimates} ${finding.estimates === 1 ? "is an AI estimate" : "are AI estimates"} (web search isn't available on your keys right now; check them in Settings > AI). ` : ""}
-              {finding.why && (finding.found ? "Some weren't found." : finding.why)}
-            </span>
-          )}
-        </div>
-      )}
+      <LookupBar />
 
       <div className="mb-3"><FlightsSection leg="out" /></div>
 
@@ -146,7 +75,7 @@ export function ItineraryTab() {
 /* ================================================================== */
 
 function DayRow({ day: d, index: i, onInsertAfter }: { day: Day; index: number; onInsertAfter: () => void }) {
-  const { trip, setDays, focus, showGaps, defaultMode } = useTrip();
+  const { trip, setDays, focus, showGaps, defaultMode, withUndo } = useTrip();
   const count = trip.days.length;
   const date = dayDate(trip.startDate, i);
   const setDay = (fn: (d: Day) => Day) => setDays((ds) => ds.map((x, j) => (j === i ? fn(x) : x)));
@@ -171,7 +100,7 @@ function DayRow({ day: d, index: i, onInsertAfter }: { day: Day; index: number; 
     return { ...day, entries };
   });
   const removeDay = () => {
-    if ((d.entries.length || d.hotel || d.notes) && !confirm(`Delete ${fmtDay(date) || `Day ${i + 1}`}${d.city ? ` (${d.city})` : ""} and everything planned on it?`)) return;
+    withUndo(`${fmtDay(date) || `Day ${i + 1}`}${d.city ? ` (${d.city})` : ""}`);
     setDays((ds) => ds.filter((_, j) => j !== i));
   };
   const duplicateDay = () => setDays((ds) => {
@@ -236,14 +165,14 @@ function DayRow({ day: d, index: i, onInsertAfter }: { day: Day; index: number; 
               {ei > 0 && <GapLine gap={showGaps ? gaps[ei] : null} onFix={(t) => setDay((x) => ({ ...x, entries: x.entries.map((y, k) => (k === ei ? { ...y, time: t } : y)) }))}
                 onInsertTravel={e.kind === "activity" && d.entries[ei - 1]?.kind === "activity" ? () => insertEntry(ei, "travel") : undefined} />}
               {e.kind === "activity"
-                ? <BlockRow e={e} day={d} suggestedStart={ei > 0 ? nextStart(d.entries[ei - 1]) : ""} first={ei === 0} last={ei === d.entries.length - 1}
+                ? <BlockRow e={e} day={d} date={date} suggestedStart={ei > 0 ? nextStart(d.entries[ei - 1]) : ""} first={ei === 0} last={ei === d.entries.length - 1}
                     set={(fn) => setDay((x) => ({ ...x, entries: x.entries.map((y) => (y.id === e.id ? fn(y as Activity) : y)) }))}
-                    remove={() => setDay((x) => ({ ...x, entries: x.entries.filter((y) => y.id !== e.id) }))}
+                    remove={() => { withUndo(e.title.trim() ? `“${e.title.trim()}”` : "a stop"); setDay((x) => ({ ...x, entries: x.entries.filter((y) => y.id !== e.id) })); }}
                     moveBy={(dir) => setDay((x) => ({ ...x, entries: move(x.entries, ei, ei + dir) }))}
                     insertTravelAfter={() => insertEntry(ei + 1, "travel")} />
                 : <TravelRow e={e} day={d} first={ei === 0} last={ei === d.entries.length - 1}
                     set={(fn) => setDay((x) => ({ ...x, entries: x.entries.map((y) => (y.id === e.id ? fn(y as Travel) : y)) }))}
-                    remove={() => setDay((x) => ({ ...x, entries: x.entries.filter((y) => y.id !== e.id) }))}
+                    remove={() => { withUndo(e.to.trim() ? `the ride to ${e.to.trim()}` : "a ride"); setDay((x) => ({ ...x, entries: x.entries.filter((y) => y.id !== e.id) })); }}
                     moveBy={(dir) => setDay((x) => ({ ...x, entries: move(x.entries, ei, ei + dir) }))} />}
             </li>
           ))}
@@ -286,8 +215,8 @@ function GapLine({ gap, onFix, onInsertTravel }: { gap: Gap | null; onFix: (t: s
 
 type RowProps<T> = { e: T; day: Day; first: boolean; last: boolean; set: (fn: (x: T) => T) => void; remove: () => void; moveBy: (dir: -1 | 1) => void };
 
-function BlockRow({ e, day, first, last, set, remove, moveBy, insertTravelAfter, suggestedStart }: RowProps<Activity> & { insertTravelAfter: () => void; suggestedStart: string }) {
-  const { fmt, focus } = useTrip();
+function BlockRow({ e, day, date, first, last, set, remove, moveBy, insertTravelAfter, suggestedStart }: RowProps<Activity> & { date: Date | null; insertTravelAfter: () => void; suggestedStart: string }) {
+  const { fmt, focus, withUndo } = useTrip();
   const [noteOpen, setNoteOpen] = useState(false);
   const near = baseCity(day.city);
 
@@ -328,10 +257,10 @@ function BlockRow({ e, day, first, last, set, remove, moveBy, insertTravelAfter,
         {e.items.length > 0 && (
           <ul className="mt-0.5">
             {e.items.map((it, idx) => (
-              <ItemRow key={it.id} it={it} near={near}
+              <ItemRow key={it.id} it={it} near={near} date={date}
                 onChange={(p) => setItem(it.id, p)}
                 onEnter={() => addItem(idx)}
-                onRemove={() => removeItem(idx)}
+                onRemove={() => { if (it.text.trim()) withUndo(`“${it.text.trim()}”`); removeItem(idx); }}
                 onBackspaceEmpty={() => removeItem(idx)}
               />
             ))}
@@ -355,11 +284,12 @@ function BlockRow({ e, day, first, last, set, remove, moveBy, insertTravelAfter,
   );
 }
 
-function ItemRow({ it, near, onChange, onEnter, onRemove, onBackspaceEmpty }: {
-  it: Item; near: string; onChange: (p: Partial<Item>) => void; onEnter: () => void; onRemove: () => void; onBackspaceEmpty: () => void;
+function ItemRow({ it, near, date, onChange, onEnter, onRemove, onBackspaceEmpty }: {
+  it: Item; near: string; date: Date | null; onChange: (p: Partial<Item>) => void; onEnter: () => void; onRemove: () => void; onBackspaceEmpty: () => void;
 }) {
   const { cur } = useTrip();
   const [noteOpen, setNoteOpen] = useState(false);
+  const closed = it.text.trim() ? closedOn(it, date) : "";
   return (
     <li className="group/item">
       <div className="flex items-start gap-1">
@@ -370,10 +300,12 @@ function ItemRow({ it, near, onChange, onEnter, onRemove, onBackspaceEmpty }: {
             if (ev.key === "Enter" && !ev.nativeEvent.isComposing) { ev.preventDefault(); onEnter(); }
             if (ev.key === "Backspace" && !it.text) { ev.preventDefault(); onBackspaceEmpty(); }
           }}
-          placeholder="Place to visit" aria-label="Place" className={cn(cell, "min-w-0 flex-1 text-[14px] sm:text-[15px]", it.optional && "italic text-muted")}
+          placeholder="Place to visit" aria-label="Place" title={it.hours ? `Usually open ${it.hours}` : undefined}
+          className={cn(cell, "min-w-0 flex-1 text-[14px] sm:text-[15px]", it.optional && "italic text-muted")}
         />
         {it.optional && <span className="mt-1 shrink-0 text-xs font-semibold italic text-muted">if there's time</span>}
-        <MoneyField value={it.cost} onChange={(v) => onChange({ cost: v, costSource: "" })} currency={cur} label="Adult entry price"
+        {it.cost != null && it.costEstimate && <span className="mt-[7px] shrink-0 text-[12px] text-muted sm:text-[13px]" title="AI estimate, not checked online. Type a price to replace it.">≈</span>}
+        <MoneyField value={it.cost} onChange={(v) => onChange({ cost: v, costSource: "", costEstimate: false })} currency={cur} label={it.costEstimate ? "Adult entry price (AI estimate)" : "Adult entry price"}
           className={cn("text-[12px] sm:text-[13px] text-muted", it.cost == null && "no-print hidden group-focus-within/item:block sm:block sm:opacity-0 sm:focus:opacity-100 sm:group-hover/item:opacity-100 sm:group-focus-within/item:opacity-100")} />
         {/* phones: actions appear only on the row being edited, so spot names get the full width */}
         <div className="no-print hidden transition group-focus-within/item:flex sm:flex sm:opacity-0 sm:group-focus-within/item:opacity-100 sm:group-hover/item:opacity-100">
@@ -381,11 +313,16 @@ function ItemRow({ it, near, onChange, onEnter, onRemove, onBackspaceEmpty }: {
           {it.text.trim()
             ? <a href={mapsSearch(it.text, near)} target="_blank" rel="noreferrer" aria-label="Open in Google Maps" title="Open in Google Maps" className="grid size-7 place-items-center rounded-md text-muted hover:bg-surface2 hover:text-ink"><MapPin className="size-3.5" /></a>
             : <span className="size-7" />}
-          <FareButton compact query={{ kind: "entry", place: it.text, city: near }} onFound={(amount, source) => onChange({ cost: amount, costSource: source })} label="Find the adult entry price" />
+          <FareButton compact query={{ kind: "entry", place: it.text, city: near }} onResult={(x) => onChange(patchFor({ ...it, cost: null }, x as PlaceResult))} label="Find the adult entry price and opening days" />
           <IconBtn label="Add a detail" onClick={() => setNoteOpen(true)} disabled={!!it.note}><StickyNote className="size-3.5" /></IconBtn>
           <IconBtn label="Remove place" onClick={onRemove} danger><X className="size-3.5" /></IconBtn>
         </div>
       </div>
+      {closed && (
+        <div className="ml-6 flex flex-wrap items-center gap-x-1.5 text-xs font-semibold text-bad" data-testid="closed-warning">
+          <TriangleAlert className="size-3.5" />{closed} on this day{it.hours && <span className="font-normal text-muted">· usually open {it.hours}</span>}
+        </div>
+      )}
       {(it.note || noteOpen) && (
         <div className="ml-6 flex items-start gap-1.5">
           <span className="mt-[9px] h-px w-2 shrink-0 bg-muted/60" aria-hidden />
@@ -427,7 +364,8 @@ function TravelRow({ e, day, first, last, set, remove, moveBy }: RowProps<Travel
           <AutoWidth focusKey={`to-${e.id}`} value={e.to} onChange={(v) => upd({ to: v })} placeholder="to" label="To" />
           <span className="inline-flex items-center gap-0.5 text-muted">
             <Clock className="size-3.5" aria-hidden />
-            <DurationField value={e.minutes} onChange={(v) => upd({ minutes: v })} suggested={e.minutes == null ? mins : null} />
+            {e.minutesEstimate && e.minutes != null && <span className="text-muted" title="AI estimate. Type a time to replace it.">≈</span>}
+            <DurationField value={e.minutes} onChange={(v) => upd({ minutes: v, minutesEstimate: false })} suggested={e.minutes == null ? mins : null} />
           </span>
           <span className="inline-flex items-center gap-0.5 text-muted">
             <span className="text-xs font-semibold">arrive</span>

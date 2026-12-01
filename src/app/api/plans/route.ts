@@ -32,7 +32,7 @@ const createSchema = z.object({
 export const POST = route(async ({ user, req }) => {
   const input = await body(req, createSchema);
   const prefs = parsePrefs(user.prefs);
-  const extras = input.extras ?? { currency: "", todos: [], lists: [] };
+  const extras = input.extras ?? { currency: "", travellers: 1, todos: [], lists: [] };
   if (!extras.currency) extras.currency = input.currency ?? prefs.currency;
   const plan = await db.tripPlan.create({
     data: {

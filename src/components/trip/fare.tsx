@@ -18,8 +18,10 @@ export async function lookupFare(q: FareQuery & { date?: string; currency?: stri
  * "Find adult fare" button. With online lookup switched on it fills the price in;
  * without it, it opens a Google search for the adult fare so you can type it in.
  */
-export function FareButton({ query, date, onFound, label = "Find adult fare", className, compact }: {
-  query: FareQuery; date?: string; onFound: (amount: number, source: string) => void; label?: string; className?: string;
+export function FareButton({ query, date, onResult, label = "Find adult fare", className, compact }: {
+  query: FareQuery; date?: string;
+  /** every usable answer (found or not: "not found" can still carry opening info) */
+  onResult: (r: FareResult) => void; label?: string; className?: string;
   /** icon only (for tight rows); the result shows as a tooltip */
   compact?: boolean;
 }) {
@@ -52,8 +54,8 @@ export function FareButton({ query, date, onFound, label = "Find adult fare", cl
     setBusy(true); setMsg(null);
     try {
       const r = await lookupFare({ ...query, date, currency: cur });
+      if (!(!r.found && /search failed|no-key/i.test(r.note))) onResult(r);
       if (r.found) {
-        onFound(r.amount, r.sources[0]?.url ?? "");
         setMsg({ text: r.estimate ? r.note : r.note ? `Adult: ${r.note}` : "Adult price found", url: r.sources[0]?.url, link: r.sources[0]?.url ? "source" : undefined });
       } else setMsg({ text: r.note === "no-key" ? "Add an AI key in Settings to look prices up" : r.note || "Couldn't find it", url: r.searchUrl, link: "search Google" });
     } catch (e) {
