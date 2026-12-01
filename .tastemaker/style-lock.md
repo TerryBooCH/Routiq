@@ -1,31 +1,32 @@
 # Routiq style lock
 
-Direction (v3, kept layout): "clear map-app" itinerary. App shell, not a marketing page.
-References: Wanderlog-style itinerary (colour per day, time and distance between stops shown inline). Layout is fixed by the user: sidebar + tabs + 2-column day table.
-Rejected so far: warm terracotta + serif ("too AI"), four alternative layouts, five colour-only schemes.
+Mood: warm / homey ("travel journal on a linen table"). App shell, not a marketing page.
 
-## Color contract (checked with tastemaker check_contrast.py)
+## Color contract (light / dark), checked with tastemaker check_contrast.py
 | role | light | dark |
 |---|---|---|
-| bg | #f5f6f8 | #111318 |
-| surface | #ffffff | #181b21 |
-| surface-2 | #f0f2f5 | #1f232a |
-| ink | #1a1d23 | #e8eaee |
-| muted | #5f6672 (5.2:1 on surface-2) | #9aa1ad |
-| line | #e3e6eb | #2a2f37 |
-| accent | #1864d6, ink #fff | #5b9dff, ink #0b1220 |
-| good / warn / bad | #1a7f4b / #b45309 / #c2362b | #6cc28f / #f0a84b / #ff8a7a |
-Day colours (white numbers, all >= 4.5:1): #1971c2 #c2255c #0b7285 #7048e8 #b45309 #1a7f4b #c2362b.
+| bg | #f7f1e8 | #1b1511 |
+| surface | #fffcf7 | #241d17 |
+| surface-2 | #f1e8dc | #2e251e |
+| ink | #2b2118 | #f3e9dd |
+| muted | #75665a | #b3a291 |
+| line | #e3d7c6 | #3a2f26 |
+| accent (terracotta) | #a34b25 / ink #fff | #e0874f / ink #1b1511 |
+| sage (travel) | #47704f / ink #fff | #8db596 / ink #1b1511 |
+| good / warn / bad | #3f7a4e / #a8620a / #b03a2e | #8db596 / #e7a94a / #ef8a7a |
+
+Text-safe (>=4.5): ink, muted, accent, sage, good, warn, bad on bg, surface and surface-2; accent-ink on accent; sage-ink on sage.
 Decorative only: line on anything.
 
 ## Type
-Plus Jakarta Sans Variable for everything; headings 700-800, -0.02em. 15px base. No uppercase tracked labels.
+Headings: Fraunces Variable (SOFT 100, WONK 0), weight 600. Body/UI: Nunito Variable, 15.5px base.
+No uppercase tracked labels; sentence-case small bold labels instead.
 
-## Shape & density
-Cards radius 16px, controls 8px, hairline borders + 1px shadows (no soft glow). Timeline rail per day: numbered stop markers in the day colour, dotted rail + mode icon for travel.
+## Shape & motion
+Radius 12-24px, warm brown low shadows. Motion: short page rise only; reduced-motion handled globally in globals.css.
 
-## Interaction
-Stops edit inline like a doc. Travel rides read as one line; click to edit, "Done" closes. Tools appear on hover (desktop) or on the row being edited (phone). Left day column is sticky while a long day scrolls.
+## Language
+Plain, friendly words: "Day by day", "Getting around", "Add a stop", "Add a place", "Not booked yet", "Things to sort out". No em dashes in UI copy.
 
-## Motion
-Short page rise only; colour/opacity transitions <= 150ms; reduced-motion handled globally in globals.css.
+## Icons
+lucide-react only (travel modes via components/mode-icon.tsx). Emoji only in exported Google Docs text.
