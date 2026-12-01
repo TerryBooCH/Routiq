@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   analyseDay, baseCity, costs, dayDate, entryEnd, fmtDay, fmtDuration, fmtTime, lastPlace, mapsDayRoute, mapsDirections, newActivity, newItem, newTravel,
-  nextStart, parseDays, parseDuration, parseMoney, parseTime, planInputSchema, sortByTime, stays, isLastDay, needsBooking, type Travel, toHtmlTable, toPlainText, travelArrive, travelMinutes, type Day,
+  nextStart, parseDays, parseDuration, parseMoney, parseTime, planInputSchema, sortByTime, stays, isLastDay, needsBooking, liftFlights, parseExtras, type Travel, toHtmlTable, toPlainText, travelArrive, travelMinutes, type Day,
 } from "@/lib/itinerary";
 
 const day = (): Day => ({
@@ -110,7 +110,7 @@ describe("days, stays, costs, links", () => {
     expect(parseDays([{ id: "d", city: "", hotel: "", notes: "", entries: [{ id: "x", kind: "travel", mode: "bus" }] }])[0].entries[0]).toMatchObject({ needsBooking: null, costSource: "" });
   });
   it("adds up costs (maybe-spots excluded)", () => {
-    expect(costs([day()])).toEqual({ spots: 1000, transport: 200, total: 1200 });
+    expect(costs([day()])).toEqual({ spots: 1000, transport: 200, total: 1000 }); // only places count now
   });
   it("builds Google Maps links", () => {
     expect(mapsDirections("Asakusa", "Ueno", "subway")).toBe("https://www.google.com/maps/dir/?api=1&origin=Asakusa&destination=Ueno&travelmode=transit");
@@ -131,7 +131,27 @@ describe("days, stays, costs, links", () => {
     expect(html).toContain("<li>(maybe) Zoo (¥600)</li>");
     expect(html).toContain("Nakamise<ul><li>snacks</li></ul>");
     expect(html).toContain("Sun 20 Dec");
-    expect(toPlainText("Japan", null, [day()], "24h", "¥")).toContain("11:00: 🚇 Asakusa → Ueno  (15 min)  arrive 11:15  ¥200");
+    expect(toPlainText("Japan", null, [day()], "24h", "¥")).toContain("11:00: 🚇 Asakusa → Ueno  (15 min)  arrive 11:15");
+  });
+  it("moves flights out of the first and last day into their own list", () => {
+    const fly = (time: string, from: string, to: string, minutes: number) => ({ ...newTravel(time, from, "flight"), to, minutes, service: "SQ 618" });
+    const days: Day[] = [
+      { id: "a", city: "Osaka", hotel: "H", notes: "", entries: [fly("02:15", "SIN", "KIX", 380), newActivity("12:00")] },
+      { id: "b", city: "Kyoto", hotel: "H", notes: "", entries: [fly("08:00", "X", "Y", 60)] }, // middle day: left alone
+      { id: "c", city: "Osaka", hotel: "", notes: "", entries: [fly("22:30", "KIX", "SIN", 405)] },
+    ];
+    const r = liftFlights(days, "2026-12-24");
+    expect(r.days[0].entries).toHaveLength(1);
+    expect(r.days[1].entries).toHaveLength(1);
+    expect(r.days[2].entries).toHaveLength(0);
+    expect(r.flights).toMatchObject([
+      { leg: "out", from: "SIN", to: "KIX", number: "SQ 618", departDate: "2026-12-24", departTime: "02:15", arriveDate: "2026-12-24", arriveTime: "08:35" },
+      { leg: "back", from: "KIX", to: "SIN", departDate: "2026-12-26", departTime: "22:30", arriveDate: "2026-12-27", arriveTime: "05:15" },
+    ]);
+    expect(toPlainText("T", null, [], "24h", "", r.flights)).toContain("Flight home");
+    // a broken flight doesn't wipe the to-dos
+    const x = parseExtras({ todos: [{ id: "t", text: "pack" }], flights: "nope" });
+    expect(x.todos).toHaveLength(1);
   });
   it("validates input and upgrades old saved data", () => {
     expect(planInputSchema.safeParse({ title: "x", startDate: null, days: [day()] }).success).toBe(true);

@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { BedDouble, Clock, MapPin, PlaneTakeoff } from "lucide-react";
+import { BedDouble, Clock, MapPin, Plane, PlaneTakeoff } from "lucide-react";
 import { db } from "@/lib/db";
 import { parsePrefs } from "@/lib/prefs";
 import {
-  type Day, type TimeFormat, MODE_LABEL, baseCity, costs, dayDate, fmtDay, fmtDuration, fmtMoney, fmtRange, fmtTime, isLastDay,
+  type Day, type Flight, type TimeFormat, liftFlights, MODE_LABEL, baseCity, costs, dayDate, fmtDay, fmtDuration, fmtMoney, fmtRange, fmtTime, isLastDay,
   mapsDirections, mapsSearch, parseDays, parseExtras, stays, travelArrive, travelMinutes,
 } from "@/lib/itinerary";
 import { ModeIcon } from "@/components/mode-icon";
@@ -25,12 +25,16 @@ export async function generateMetadata({ params }: { params: Promise<{ token: st
 export default async function SharedTrip({ params }: { params: Promise<{ token: string }> }) {
   const p = await load((await params).token);
   if (!p) notFound();
-  const days = parseDays(p.days);
   const extras = parseExtras(p.extras);
+  const start0 = p.startDate ? p.startDate.toISOString().slice(0, 10) : null;
+  // trips not opened since flights got their own section: show them the new way anyway
+  const lifted = extras.flights ? { days: parseDays(p.days), flights: extras.flights } : liftFlights(parseDays(p.days), start0);
+  const days = lifted.days;
+  const flights = lifted.flights;
   const prefs = parsePrefs(p.user.prefs);
   const cur = extras.currency || prefs.currency;
   const f = prefs.timeFormat;
-  const start = p.startDate ? p.startDate.toISOString().slice(0, 10) : null;
+  const start = start0;
   const st = stays(days);
   const c = costs(days);
   const moving = days.reduce((n, d) => n + d.entries.reduce((m, e) => m + (e.kind === "travel" ? travelMinutes(e) ?? 0 : 0), 0), 0);
@@ -42,7 +46,7 @@ export default async function SharedTrip({ params }: { params: Promise<{ token: 
       <p className="mt-1 text-[14px] sm:text-[15px] text-muted">
         {fmtRange(start, days.length) || "No dates yet"} · {days.length} day{days.length === 1 ? "" : "s"}
         {moving > 0 && <> · {fmtDuration(moving)} on the move</>}
-        {c.total > 0 && <> · about {fmtMoney(c.total, cur)} per adult</>}
+        {c.total > 0 && <> · about {fmtMoney(c.total, cur)} in entry prices per adult</>}
       </p>
       {st.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-2">
@@ -54,6 +58,7 @@ export default async function SharedTrip({ params }: { params: Promise<{ token: 
         </div>
       )}
 
+      <Flights title="Flight there" list={flights.filter((x) => x.leg === "out")} f={f} />
       <div className="mt-5 overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
         <div className="hidden border-b border-line bg-surface2/70 text-sm font-bold text-muted md:grid md:grid-cols-[minmax(210px,26%)_1fr]">
           <div className="border-r border-line px-4 py-3">The day &amp; where we sleep</div>
@@ -61,8 +66,32 @@ export default async function SharedTrip({ params }: { params: Promise<{ token: 
         </div>
         {days.map((d, i) => <DayView key={d.id} d={d} i={i} days={days} start={start} f={f} cur={cur} />)}
       </div>
+      <Flights title="Flight home" list={flights.filter((x) => x.leg === "back")} f={f} />
       <p className="mt-4 text-center text-xs text-muted">Prices are for one adult. This page updates when the trip changes.</p>
     </main>
+  );
+}
+
+function Flights({ title, list, f }: { title: string; list: Flight[]; f: TimeFormat }) {
+  if (!list.length) return null;
+  const when = (d: string, t: string) => [d ? fmtDay(new Date(`${d}T00:00:00Z`), { weekday: "short", day: "numeric", month: "short" }) : "", t ? fmtTime(t, f) : ""].filter(Boolean).join(", ");
+  return (
+    <section className="mt-5 overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
+      <div className="flex items-center gap-2 border-b border-line bg-surface2/70 px-4 py-2.5 text-sm font-bold text-muted"><Plane className="size-4 text-accent" />{title}</div>
+      <ol>
+        {list.map((x, k) => (
+          <li key={x.id} className={`px-5 py-3 md:px-4 ${k ? "border-t border-dashed border-line" : ""}`}>
+            <div className="font-semibold">{[x.from, x.to].filter(Boolean).join(" → ") || "Flight"}</div>
+            <div className="mt-0.5 flex flex-wrap gap-x-4 text-sm text-muted">
+              {(x.airline || x.number) && <span className="font-semibold text-ink">{[x.airline, x.number].filter(Boolean).join(" ")}</span>}
+              {when(x.departDate, x.departTime) && <span>Departs {when(x.departDate, x.departTime)}</span>}
+              {when(x.arriveDate, x.arriveTime) && <span>Arrives {when(x.arriveDate, x.arriveTime)}</span>}
+            </div>
+            {x.notes && <p className="mt-0.5 whitespace-pre-line text-xs text-muted">{x.notes}</p>}
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
@@ -115,7 +144,6 @@ function DayView({ d, i, days, start, f, cur }: { d: Day; i: number; days: Day[]
                   <span>{[e.from, e.to].filter(Boolean).join(" → ")}</span>
                   {travelMinutes(e) != null && <span className="inline-flex items-center gap-0.5 text-muted"><Clock className="size-3.5" />{fmtDuration(travelMinutes(e))}</span>}
                   {travelArrive(e) && <span className="text-muted">arrive {fmtTime(travelArrive(e), f)}</span>}
-                  {e.cost != null && <span className="text-muted">{fmtMoney(e.cost, cur)} adult</span>}
                 </div>
                 {e.service && <div className="text-xs font-semibold text-muted">{e.service}</div>}
                 {e.notes && <p className="whitespace-pre-line text-xs text-muted">{e.notes}</p>}

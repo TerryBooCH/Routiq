@@ -78,10 +78,27 @@ export const daysSchema = z.array(daySchema).max(120);
 export const todoSchema = z.object({ id, text: text(300), done: z.boolean().default(false), due: date.default(""), link, cost: money });
 export const listItemSchema = z.object({ id, text: text(300), done: z.boolean().default(false) });
 export const listSchema = z.object({ id, title: text(120), items: z.array(listItemSchema).max(200).default([]) });
+/** A flight there or home. Lives outside the day-by-day plan. */
+export const flightSchema = z.object({
+  id,
+  leg: z.enum(["out", "back"]).catch("out").default("out"),
+  airline: text(100),
+  number: text(40),             // "SQ 618"
+  from: text(200),
+  to: text(200),
+  departDate: date.catch("").default(""),
+  departTime: time.catch("").default(""),
+  arriveDate: date.catch("").default(""),
+  arriveTime: time.catch("").default(""),
+  bookingRef: text(60),
+  notes: text(2000),
+});
 export const extrasSchema = z.object({
   currency: z.string().max(6).default(""),
   todos: z.array(todoSchema).max(300).default([]),
   lists: z.array(listSchema).max(60).default([]),
+  /** undefined = never set (older trips): flights get lifted out of the first/last day once. */
+  flights: z.array(flightSchema).max(20).optional(),
 });
 
 export type Item = z.infer<typeof itemSchema>;
@@ -92,6 +109,48 @@ export type Day = z.infer<typeof daySchema>;
 export type Todo = z.infer<typeof todoSchema>;
 export type List = z.infer<typeof listSchema>;
 export type Extras = z.infer<typeof extrasSchema>;
+export type Flight = z.infer<typeof flightSchema>;
+export const newFlight = (leg: Flight["leg"], p: Partial<Flight> = {}): Flight => ({
+  id: uid(), leg, airline: "", number: "", from: "", to: "", departDate: "", departTime: "", arriveDate: "", arriveTime: "", bookingRef: "", notes: "", ...p,
+});
+/**
+ * Older trips kept flights as rides inside day 1 / the last day.
+ * Move flight rides from the first and last day into the flights list (once).
+ */
+export function liftFlights(days: Day[], startDate: string | null): { days: Day[]; flights: Flight[] } {
+  const flights: Flight[] = [];
+  if (!days.length) return { days, flights };
+  const ends = new Set([0, days.length - 1]);
+  const out = days.map((d, i) => {
+    if (!ends.has(i)) return d;
+    const leg: Flight["leg"] = i === 0 ? "out" : "back";
+    const date = dayDate(startDate, i)?.toISOString().slice(0, 10) ?? "";
+    const keep: Entry[] = [];
+    for (const e of d.entries) {
+      if (e.kind === "travel" && e.mode === "flight") {
+        const arr = travelArrive(e);
+        flights.push(newFlight(leg, {
+          number: e.service, from: e.from, to: e.to, departDate: date, departTime: e.time, arriveTime: arr,
+          arriveDate: arr && e.time && (toMin(arr) ?? 0) < (toMin(e.time) ?? 0) && date ? addDays(date, 1) : arr ? date : "",
+          notes: e.notes,
+        }));
+      } else keep.push(e);
+    }
+    return keep.length === d.entries.length ? d : { ...d, entries: keep };
+  });
+  return { days: out, flights };
+}
+const addDays = (iso: string, n: number) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+export function flightLine(f: Flight, tf: TimeFormat = "24h"): string {
+  const when = (dt: string, t: string) => [dt ? fmtDay(new Date(`${dt}T00:00:00Z`), { weekday: "short", day: "numeric", month: "short" }) : "", t ? fmtTime(t, tf) : ""].filter(Boolean).join(" ");
+  return [
+    `✈ ${[f.airline, f.number].filter(Boolean).join(" ")}`.trim(),
+    [f.from, f.to].filter(Boolean).join(" → "),
+    when(f.departDate, f.departTime) && `departs ${when(f.departDate, f.departTime)}`,
+    when(f.arriveDate, f.arriveTime) && `arrives ${when(f.arriveDate, f.arriveTime)}`,
+    f.bookingRef && `ref ${f.bookingRef}`,
+  ].filter(Boolean).join("  ·  ");
+}
 
 export const planInputSchema = z.object({
   title: z.string().trim().min(1, "Give the trip a name").max(200),
@@ -118,7 +177,13 @@ export function parseDays(raw: unknown): Day[] {
 }
 export function parseExtras(raw: unknown): Extras {
   const r = extrasSchema.safeParse(raw ?? {});
-  return r.success ? r.data : { currency: "", todos: [], lists: [] };
+  if (r.success) return r.data;
+  // keep what we can: a bad flight shouldn't wipe the to-dos
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const part = <K extends keyof Extras>(k: K): Extras[K] | undefined => {
+    const x = extrasSchema.shape[k].safeParse(o[k]); return x.success ? (x.data as Extras[K]) : undefined;
+  };
+  return { currency: part("currency") ?? "", todos: part("todos") ?? [], lists: part("lists") ?? [], flights: part("flights") ?? [] };
 }
 
 export const uid = () =>
@@ -328,7 +393,7 @@ export function costs(days: Day[]) {
     if (e.kind === "travel") transport += e.cost ?? 0;
     else for (const it of e.items) spots += it.optional ? 0 : it.cost ?? 0;
   }
-  return { spots, transport, total: spots + transport };
+  return { spots, transport, total: spots }; // fares for getting around aren't tracked any more
 }
 
 /* ---------- Google Maps links (no API key needed) ---------- */
@@ -362,7 +427,7 @@ export function mapsDayRoute(d: Day): string | null {
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const nl = (s: string) => esc(s).replace(/\n/g, "<br>");
 
-export function travelLine(t: Travel, f: TimeFormat = "24h", cur = ""): string {
+export function travelLine(t: Travel, f: TimeFormat = "24h", _cur = ""): string { // eslint-disable-line @typescript-eslint/no-unused-vars
   const route = [t.from, t.to].filter(Boolean).join(" → ");
   const mins = travelMinutes(t);
   const arr = travelArrive(t);
@@ -371,8 +436,6 @@ export function travelLine(t: Travel, f: TimeFormat = "24h", cur = ""): string {
     t.service,
     mins != null ? `(${fmtDuration(mins)})` : "",
     arr ? `arrive ${fmtTime(arr, f)}` : "",
-    t.cost != null ? fmtMoney(t.cost, cur) : "",
-    t.booked ? "✓ booked" : needsBooking(t) ? "to book" : "",
   ].filter(Boolean).join("  ");
 }
 export function itemLine(it: Item, cur = ""): string {
@@ -384,7 +447,11 @@ const timeLabel = (e: Entry, f: TimeFormat) => {
   return a && b ? `${a} – ${b}` : a;
 };
 
-export function toHtmlTable(title: string, startDate: string | null, days: Day[], f: TimeFormat = "12h", cur = ""): string {
+export function toHtmlTable(title: string, startDate: string | null, days: Day[], f: TimeFormat = "12h", cur = "", flights: Flight[] = []): string {
+  const fl = (leg: Flight["leg"], label: string) => {
+    const xs = flights.filter((x) => x.leg === leg);
+    return xs.length ? `<p><b>${label}</b><br>${xs.map((x) => esc(flightLine(x, f)) + (x.notes ? `<br><i>${nl(x.notes)}</i>` : "")).join("<br>")}</p>` : "";
+  };
   const cell = "border:1px solid #000;padding:8px 10px;vertical-align:top;font-family:Arial,sans-serif;font-size:10.5pt;";
   const rows = days.map((d, i) => {
     const date = fmtDay(dayDate(startDate, i), { day: "numeric", month: "short", weekday: "short" });
@@ -394,8 +461,7 @@ export function toHtmlTable(title: string, startDate: string | null, days: Day[]
       const t = timeLabel(e, f);
       if (e.kind === "travel") {
         const notes = e.notes ? `<br>${nl(e.notes)}` : "";
-        const lnk = e.link ? ` <a href="${esc(e.link)}">Book</a>` : "";
-        return `<p style="margin:0 0 8px">${t ? `<b>${esc(t)}:</b> ` : ""}<i>${esc(travelLine(e, f, cur))}</i>${lnk}${notes}</p>`;
+        return `<p style="margin:0 0 8px">${t ? `<b>${esc(t)}:</b> ` : ""}<i>${esc(travelLine(e, f, cur))}</i>${notes}</p>`;
       }
       const items = e.items.filter((it) => it.text.trim());
       const list = items.length
@@ -406,11 +472,17 @@ export function toHtmlTable(title: string, startDate: string | null, days: Day[]
     }).join("");
     return `<tr><td style="${cell}width:28%;text-align:center">${left}</td><td style="${cell}">${right || "&nbsp;"}</td></tr>`;
   }).join("");
-  return `<p><b>${esc(title)}</b></p><table style="border-collapse:collapse;width:100%"><tbody>${rows}</tbody></table>`;
+  return `<p><b>${esc(title)}</b></p>${fl("out", "Flight there")}<table style="border-collapse:collapse;width:100%"><tbody>${rows}</tbody></table>${fl("back", "Flight home")}`;
 }
 
-export function toPlainText(title: string, startDate: string | null, days: Day[], f: TimeFormat = "12h", cur = ""): string {
+export function toPlainText(title: string, startDate: string | null, days: Day[], f: TimeFormat = "12h", cur = "", flights: Flight[] = []): string {
   const out = [title, ""];
+  const fl = (leg: Flight["leg"], label: string) => {
+    const xs = flights.filter((x) => x.leg === leg);
+    if (!xs.length) return;
+    out.push(label); xs.forEach((x) => { out.push(flightLine(x, f)); if (x.notes) out.push(`  ${x.notes}`); }); out.push("");
+  };
+  fl("out", "Flight there");
   days.forEach((d, i) => {
     const date = fmtDay(dayDate(startDate, i));
     out.push(`${date || `Day ${i + 1}`}${d.city ? ` · ${d.city}` : ""}`);
@@ -427,5 +499,6 @@ export function toPlainText(title: string, startDate: string | null, days: Day[]
     });
     out.push("");
   });
+  fl("back", "Flight home");
   return out.join("\n");
 }

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, BedDouble, CalendarClock, CircleAlert, ClipboardPaste, MapPin, Plus, Ticket } from "lucide-react";
 import { cn } from "@/lib/client/api";
 import {
-  type Day, type Extras, dayDate, daysBetween, fmtDay, fmtDuration, fmtMoney, fmtRange, fmtTime, needsBooking, stays, todayLocal, travelArrive, toMin,
+  type Day, type Extras, daysBetween, fmtDay, fmtDuration, fmtMoney, fmtRange, fmtTime, stays, todayLocal, travelArrive, toMin,
 } from "@/lib/itinerary";
 import { usePrefs } from "@/components/prefs";
 import { ModeIcon } from "@/components/mode-icon";
@@ -149,9 +149,9 @@ function Featured({ t, today }: { t: Trip; today: string | null }) {
 
       <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-line pt-5 sm:grid-cols-4">
         <Stat label="Places to see" value={String(t.spots)} />
-        <Stat label="Tickets booked" value={t.legs ? `${t.legsBooked} of ${t.legs}` : "Nothing to book"} tone={t.legs > 0 && t.legsBooked < t.legs ? "warn" : undefined} />
+        <Stat label="Rides" value={t.legs ? String(t.legs) : "None yet"} />
         <Stat label="Time on the move" value={t.travelMinutes ? fmtDuration(t.travelMinutes) : "Not set"} />
-        <Stat label="Planned spend" value={t.cost ? fmtMoney(t.cost, cur) : "Not set"} />
+        <Stat label="Entry prices" value={t.cost ? fmtMoney(t.cost, cur) : "Not set"} />
       </dl>
       <div className="mt-6 flex flex-wrap gap-2">
         <Link href={`/trips/${t.id}`} className="inline-flex h-11 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-bold text-accentink hover:brightness-110">Open the plan<ArrowRight className="size-4" /></Link>
@@ -184,14 +184,6 @@ function buildAttention(trips: Trip[], today: string | null): Attention[] {
       out.push({ key: `${t.id}-${td.id}`, title: td.text, sub: `${t.title}${n != null ? ` · ${when(n)}` : ""}`, href: `/trips/${t.id}?tab=todo`,
         tone: n != null && n < 0 ? "bad" : n != null && n <= 7 ? "warn" : "muted", icon: <CalendarClock className="size-4" />, sort: n ?? 9999 });
     }
-    t.days.forEach((d, i) => d.entries.forEach((e) => {
-      if (e.kind !== "travel" || e.booked || !needsBooking(e)) return;
-      const n = e.bookBy ? due(e.bookBy) : null;
-      const date = fmtDay(dayDate(t.startDate, i));
-      out.push({ key: `${t.id}-${e.id}`, title: `Book ${[e.from, e.to].filter(Boolean).join(" → ") || "a ride"}`,
-        sub: `${t.title}${date ? ` · ${date}` : ""}${n != null ? ` · ${when(n)}` : ""}`, href: `/trips/${t.id}?tab=transport`,
-        tone: n != null && n < 0 ? "bad" : n != null && n <= 7 ? "warn" : "muted", icon: <ModeIcon mode={e.mode} />, sort: n ?? 5000 + i });
-    }));
     if (t.clashes > 0) out.push({ key: `${t.id}-clash`, title: `${t.clashes} timing clash${t.clashes > 1 ? "es" : ""} in your plan`, sub: t.title, href: `/trips/${t.id}`, tone: "bad", icon: <CircleAlert className="size-4" />, sort: -1000 });
   }
   return out.sort((a, b) => a.sort - b.sort);

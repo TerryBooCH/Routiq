@@ -6,7 +6,7 @@ import {
   ArrowLeft, ArrowRight, Check, ClipboardCopy, CloudOff, CopyPlus, Loader2, MapPin, MoreHorizontal, Printer, Trash2, UtensilsCrossed, ListChecks, CalendarDays, TrainFront, Share2,
 } from "lucide-react";
 import { api, cn } from "@/lib/client/api";
-import { type Day, type Extras, costs, fmtDuration, fmtMoney, fmtRange, needsBooking, stays, toHtmlTable, toPlainText, travelMinutes } from "@/lib/itinerary";
+import { type Day, type Extras, costs, fmtDuration, fmtMoney, fmtRange, liftFlights, stays, toHtmlTable, toPlainText, travelMinutes } from "@/lib/itinerary";
 import { usePrefs } from "@/components/prefs";
 import { TripContext, type TripState } from "./context";
 import { ItineraryTab } from "./itinerary";
@@ -72,6 +72,15 @@ export function TripEditor({ id, initial, initialTab, fareLookup = false, shareT
     return () => clearTimeout(t);
   }, [trip, flush]);
 
+  // older trips: move the flights out of day 1 / the last day into their own section (saved once)
+  useEffect(() => {
+    setTrip((t) => {
+      if (t.extras.flights) return t;
+      const { days, flights } = liftFlights(t.days, t.startDate);
+      return { ...t, days, extras: { ...t.extras, flights } };
+    });
+  }, []);
+
   useEffect(() => {
     const onLeave = (e: BeforeUnloadEvent) => {
       if (savedVersion.current >= version.current) return;
@@ -110,8 +119,6 @@ export function TripEditor({ id, initial, initialTab, fareLookup = false, shareT
   /* ---------- derived ---------- */
   const st = stays(trip.days);
   const legs = trip.days.flatMap((d) => d.entries.filter((e) => e.kind === "travel"));
-  const bookable = legs.filter((l) => l.kind === "travel" && needsBooking(l));
-  const booked = bookable.filter((l) => l.kind === "travel" && l.booked).length;
   const travelMin = legs.reduce((n, l) => n + (l.kind === "travel" ? travelMinutes(l) ?? 0 : 0), 0);
   const c = costs(trip.days);
   const openTodos = trip.extras.todos.filter((t) => !t.done && t.text.trim()).length;
@@ -120,8 +127,8 @@ export function TripEditor({ id, initial, initialTab, fareLookup = false, shareT
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 2800); };
   async function copyForDocs() {
     const name = trip.title || "Itinerary";
-    const html = toHtmlTable(name, trip.startDate, trip.days, prefs.timeFormat, cur);
-    const text = toPlainText(name, trip.startDate, trip.days, prefs.timeFormat, cur);
+    const html = toHtmlTable(name, trip.startDate, trip.days, prefs.timeFormat, cur, trip.extras.flights);
+    const text = toPlainText(name, trip.startDate, trip.days, prefs.timeFormat, cur, trip.extras.flights);
     try {
       await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([text], { type: "text/plain" }) })]);
     } catch {
@@ -191,7 +198,7 @@ export function TripEditor({ id, initial, initialTab, fareLookup = false, shareT
         <p className="no-print mt-2 text-[14px] sm:text-[15px] text-muted">
           {fmtRange(trip.startDate, trip.days.length) || "No dates yet"} · {trip.days.length} day{trip.days.length === 1 ? "" : "s"}
           {travelMin > 0 && <> · {fmtDuration(travelMin)} on the move</>}
-          {c.total > 0 && <> · {fmtMoney(c.total, cur)} planned</>}
+          {c.total > 0 && <> · {fmtMoney(c.total, cur)} in entry prices</>}
         </p>
         {st.length > 0 && (
           <nav aria-label="Where you'll stay" className="no-print mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm">
@@ -210,7 +217,7 @@ export function TripEditor({ id, initial, initialTab, fareLookup = false, shareT
         <div className="no-print sticky top-14 z-20 -mx-5 mt-4 border-b border-line bg-bg/90 px-5 backdrop-blur sm:-mx-6 sm:px-6 md:top-0">
           <div role="tablist" aria-label="Trip sections" className="flex gap-1 overflow-x-auto">
             {TABS.map((t) => {
-              const badge = t.id === "transport" ? (bookable.length ? `${booked}/${bookable.length}` : "") : t.id === "todo" ? (openTodos ? String(openTodos) : "") : t.id === "lists" ? (trip.extras.lists.length ? String(trip.extras.lists.length) : "") : "";
+              const badge = t.id === "transport" ? (legs.length ? String(legs.length) : "") : t.id === "todo" ? (openTodos ? String(openTodos) : "") : t.id === "lists" ? (trip.extras.lists.length ? String(trip.extras.lists.length) : "") : "";
               return (
                 <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
                   className={cn("relative inline-flex h-12 shrink-0 items-center gap-2 px-3.5 text-[14px] sm:text-[15px] font-semibold transition", tab === t.id ? "text-ink" : "text-muted hover:text-ink")}>
