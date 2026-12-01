@@ -74,7 +74,7 @@ function SidebarContent({ trips, today, pathname }: { trips: NavTrip[]; today: s
     const active = exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
     return (
       <Link href={href} aria-current={active ? "page" : undefined}
-        className={cn("flex h-11 items-center gap-3 rounded-xl px-3 text-[15px] font-semibold transition", active ? "bg-surface2 text-ink font-bold" : "text-ink/75 hover:bg-surface2 hover:text-ink")}>
+        className={cn("flex h-11 items-center gap-3 rounded-xl px-3 text-[14px] sm:text-[15px] font-semibold transition", active ? "bg-surface2 text-ink font-bold" : "text-ink/75 hover:bg-surface2 hover:text-ink")}>
         <Icon className={cn("size-[18px]", active && "text-accent")} />{label}
       </Link>
     );

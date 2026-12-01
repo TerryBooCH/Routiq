@@ -36,10 +36,10 @@ export default async function SharedTrip({ params }: { params: Promise<{ token: 
   const moving = days.reduce((n, d) => n + d.entries.reduce((m, e) => m + (e.kind === "travel" ? travelMinutes(e) ?? 0 : 0), 0), 0);
 
   return (
-    <main className="mx-auto max-w-[1100px] px-3 pb-20 pt-6 sm:px-6">
+    <main className="mx-auto max-w-[1100px] px-5 pb-20 pt-6 sm:px-6">
       <p className="text-sm font-bold text-accent">Routiq · shared trip{p.user.name ? ` from ${p.user.name}` : ""}</p>
       <h1 className="mt-1 font-display text-3xl sm:text-[38px]">{p.title}</h1>
-      <p className="mt-1 text-[15px] text-muted">
+      <p className="mt-1 text-[14px] sm:text-[15px] text-muted">
         {fmtRange(start, days.length) || "No dates yet"} · {days.length} day{days.length === 1 ? "" : "s"}
         {moving > 0 && <> · {fmtDuration(moving)} on the move</>}
         {c.total > 0 && <> · about {fmtMoney(c.total, cur)} per adult</>}
@@ -71,7 +71,7 @@ function DayView({ d, i, days, start, f, cur }: { d: Day; i: number; days: Day[]
   const near = baseCity(d.city);
   return (
     <section className="grid border-b border-line last:border-b-0 md:grid-cols-[minmax(210px,26%)_1fr]">
-      <div className="space-y-1.5 border-line bg-surface2/35 px-4 py-4 md:border-r">
+      <div className="space-y-1.5 border-line bg-surface2/35 px-5 py-5 md:border-r md:px-4 md:py-4">
         <div className="text-sm font-bold text-accent">Day {i + 1}</div>
         {date && <div className="font-display text-xl leading-tight">{fmtDay(date, { weekday: "short", day: "numeric", month: "short" })}</div>}
         {d.city && <div className="text-lg font-semibold">{d.city}</div>}
@@ -80,9 +80,9 @@ function DayView({ d, i, days, start, f, cur }: { d: Day; i: number; days: Day[]
           : isLastDay(days, i) ? <div className="flex items-center gap-1.5 text-sm text-muted"><PlaneTakeoff className="size-4" />Last day, heading home</div> : null}
         {d.notes && <p className="whitespace-pre-line text-xs italic text-muted">{d.notes}</p>}
       </div>
-      <div className="min-w-0 px-4 py-3">
+      <div className="min-w-0 px-5 py-4 md:px-4 md:py-3">
         {d.entries.length === 0 && <p className="text-sm text-muted">Nothing planned yet.</p>}
-        <ol className="space-y-2">
+        <ol className="space-y-3 md:space-y-2">
           {d.entries.map((e) => e.kind === "activity" ? (
             <li key={e.id} className="grid grid-cols-[4.5rem_1fr] gap-2">
               <div className="text-sm font-semibold tabular-nums">{fmtTime(e.time, f)}{e.endTime && <span className="block text-xs font-normal text-muted">to {fmtTime(e.endTime, f)}</span>}</div>
@@ -92,12 +92,12 @@ function DayView({ d, i, days, start, f, cur }: { d: Day; i: number; days: Day[]
                 {e.items.some((it) => it.text.trim()) && (
                   <ul className="mt-0.5 space-y-0.5">
                     {e.items.filter((it) => it.text.trim()).map((it) => (
-                      <li key={it.id} className="flex items-start gap-2 text-[15px]">
+                      <li key={it.id} className="flex items-start gap-2 text-[14px] sm:text-[15px]">
                         <span className={`mt-[9px] size-1.5 shrink-0 rounded-full ${it.optional ? "border border-muted" : "bg-accent/70"}`} aria-hidden />
                         <span className={it.optional ? "italic text-muted" : ""}>
                           <a href={mapsSearch(it.text, near)} target="_blank" rel="noreferrer" className="hover:text-accent hover:underline">{it.text}</a>
                           {it.optional && <span className="text-xs font-semibold"> (if there's time)</span>}
-                          {it.cost != null && <span className="text-[13px] text-muted"> · {fmtMoney(it.cost, cur)}</span>}
+                          {it.cost != null && <span className="text-[12px] sm:text-[13px] text-muted"> · {fmtMoney(it.cost, cur)}</span>}
                           {it.note && <span className="block text-xs text-muted">{it.note}</span>}
                         </span>
                       </li>

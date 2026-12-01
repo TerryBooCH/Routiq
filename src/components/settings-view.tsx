@@ -21,7 +21,7 @@ export function SettingsView() {
   };
 
   return (
-    <div className="page-enter mx-auto max-w-3xl space-y-6 px-4 py-6 sm:px-8 sm:py-10">
+    <div className="page-enter mx-auto max-w-3xl space-y-6 px-5 py-6 sm:px-8 sm:py-10">
       <header className="flex items-end justify-between">
         <div><h1 className="text-3xl">Settings</h1><p className="mt-1 text-sm text-muted">Your account and how Routiq shows things.</p></div>
         <span className={cn("inline-flex items-center gap-1.5 text-sm text-good transition", saved ? "opacity-100" : "opacity-0")} aria-live="polite"><Check className="size-4" />{saved}</span>

@@ -28,7 +28,7 @@ export function HomeView({ name, trips }: { name: string; trips: Trip[] }) {
   if (trips.length === 0) return <Welcome name={first} />;
 
   return (
-    <div className="page-enter mx-auto max-w-6xl space-y-10 px-4 py-8 sm:px-8 sm:py-12">
+    <div className="page-enter mx-auto max-w-6xl space-y-10 px-5 py-8 sm:px-8 sm:py-12">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-sm font-semibold text-muted">{today ? fmtDay(new Date(`${today}T00:00:00Z`), { weekday: "long", day: "numeric", month: "long" }) : " "}</p>
@@ -135,7 +135,7 @@ function Featured({ t, today }: { t: Trip; today: string | null }) {
       {st.length > 0 && (
         <div className="mt-6">
           <p className="text-sm font-bold text-muted">Where you'll stay</p>
-          <ol className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[15px]">
+          <ol className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[14px] sm:text-[15px]">
             {st.map((s, k) => (
               <li key={k} className="inline-flex items-center gap-1.5">
                 {k > 0 && <ArrowRight className="size-3.5 text-muted" aria-hidden />}

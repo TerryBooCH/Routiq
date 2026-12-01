@@ -147,7 +147,7 @@ export function TripEditor({ id, initial, initialTab, fareLookup = false, shareT
 
   return (
     <TripContext.Provider value={ctx}>
-      <div className="page-enter mx-auto max-w-[1200px] px-3 pb-24 pt-4 sm:px-6 sm:pt-6">
+      <div className="page-enter mx-auto max-w-[1200px] px-5 pb-24 pt-5 sm:px-6 sm:pt-6">
         <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} tripId={id} initialToken={shareToken} />
         {/* header */}
         <div className="no-print mb-3 flex flex-wrap items-center gap-2">
@@ -188,7 +188,7 @@ export function TripEditor({ id, initial, initialTab, fareLookup = false, shareT
         </div>
 
         {/* summary strip */}
-        <p className="no-print mt-2 text-[15px] text-muted">
+        <p className="no-print mt-2 text-[14px] sm:text-[15px] text-muted">
           {fmtRange(trip.startDate, trip.days.length) || "No dates yet"} · {trip.days.length} day{trip.days.length === 1 ? "" : "s"}
           {travelMin > 0 && <> · {fmtDuration(travelMin)} on the move</>}
           {c.total > 0 && <> · {fmtMoney(c.total, cur)} planned</>}
@@ -207,13 +207,13 @@ export function TripEditor({ id, initial, initialTab, fareLookup = false, shareT
         )}
 
         {/* tabs */}
-        <div className="no-print sticky top-14 z-20 -mx-3 mt-4 border-b border-line bg-bg/90 px-3 backdrop-blur sm:-mx-6 sm:px-6 md:top-0">
+        <div className="no-print sticky top-14 z-20 -mx-5 mt-4 border-b border-line bg-bg/90 px-5 backdrop-blur sm:-mx-6 sm:px-6 md:top-0">
           <div role="tablist" aria-label="Trip sections" className="flex gap-1 overflow-x-auto">
             {TABS.map((t) => {
               const badge = t.id === "transport" ? (bookable.length ? `${booked}/${bookable.length}` : "") : t.id === "todo" ? (openTodos ? String(openTodos) : "") : t.id === "lists" ? (trip.extras.lists.length ? String(trip.extras.lists.length) : "") : "";
               return (
                 <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
-                  className={cn("relative inline-flex h-12 shrink-0 items-center gap-2 px-3.5 text-[15px] font-semibold transition", tab === t.id ? "text-ink" : "text-muted hover:text-ink")}>
+                  className={cn("relative inline-flex h-12 shrink-0 items-center gap-2 px-3.5 text-[14px] sm:text-[15px] font-semibold transition", tab === t.id ? "text-ink" : "text-muted hover:text-ink")}>
                   <t.icon className={cn("size-[18px]", tab === t.id && "text-accent")} />{t.label}
                   {badge && <span className="text-xs font-semibold text-muted">{badge}</span>}
                   {tab === t.id && <span className="absolute inset-x-2 -bottom-px h-[3px] rounded-full bg-accent" />}

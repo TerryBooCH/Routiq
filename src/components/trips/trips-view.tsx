@@ -48,7 +48,7 @@ export function TripsView({ trips }: { trips: TripLite[] }) {
   }
 
   return (
-    <div className="page-enter mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-8 sm:py-10">
+    <div className="page-enter mx-auto max-w-6xl space-y-6 px-5 py-6 sm:px-8 sm:py-10">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-4xl">My trips</h1>

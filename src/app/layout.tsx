@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 };
 export const viewport: Viewport = {
   themeColor: [{ media: "(prefers-color-scheme: light)", color: "#f6f6f3" }, { media: "(prefers-color-scheme: dark)", color: "#0a0f16" }],
-  width: "device-width", initialScale: 1, viewportFit: "cover",
+  width: "device-width", initialScale: 1, maximumScale: 1, viewportFit: "cover", // max 1: stops iPhone zooming into small inputs (pinch zoom still works)
 };
 
 // Runs before paint so there is no light/dark flash. The saved preference is mirrored to localStorage by PrefsProvider.

@@ -37,7 +37,7 @@ export function ItineraryTab() {
     <div>
       {/* jump between days */}
       {days.length > 3 && (
-        <div className="no-print sticky top-[6.25rem] z-10 -mx-3 mb-3 overflow-x-auto bg-bg/90 px-3 py-2 backdrop-blur sm:-mx-6 sm:px-6 md:top-11">
+        <div className="no-print sticky top-[6.25rem] z-10 -mx-5 mb-3 overflow-x-auto bg-bg/90 px-5 py-2 backdrop-blur sm:-mx-6 sm:px-6 md:top-11">
           <div className="flex gap-1.5">
             {days.map((d, i) => (
               <button key={d.id} onClick={() => goToDay(i)}
@@ -103,7 +103,7 @@ function DayRow({ day: d, index: i, onInsertAfter }: { day: Day; index: number; 
   return (
     <section id={`day-${i + 1}`} className="print-row grid scroll-mt-40 border-b border-line md:grid-cols-[minmax(210px,26%)_1fr]" aria-label={`Day ${i + 1}`}>
       {/* LEFT */}
-      <div className="space-y-1.5 border-line bg-surface2/35 px-4 py-4 md:border-r">
+      <div className="space-y-1.5 border-line bg-surface2/35 px-5 py-5 md:border-r md:px-4 md:py-4">
         <div className="flex items-start gap-2">
           <div className="flex-1">
             <div className="text-sm font-bold text-accent">Day {i + 1}</div>
@@ -149,7 +149,7 @@ function DayRow({ day: d, index: i, onInsertAfter }: { day: Day; index: number; 
       </div>
 
       {/* RIGHT */}
-      <div className="min-w-0 px-2 py-3 sm:px-3">
+      <div className="min-w-0 px-3 py-4 sm:px-3 sm:py-3">
         {d.entries.length === 0 && <p className="no-print px-2 py-1.5 text-sm text-muted">Nothing planned yet. Add a stop to get started.</p>}
         <ol>
           {d.entries.map((e, ei) => (
@@ -240,7 +240,7 @@ function BlockRow({ e, day, first, last, set, remove, moveBy, insertTravelAfter,
               else addItem(-1);
             }
           }}
-          placeholder="Where to? (e.g. Nagoya Castle area)" aria-label="Stop name" className={cn(cell, "text-[16px] font-bold")}
+          placeholder="Where to? (e.g. Nagoya Castle area)" aria-label="Stop name" className={cn(cell, "text-[15px] sm:text-[16px] font-bold")}
         />
         {e.notes || noteOpen ? (
           <AutoText value={e.notes} onChange={(v) => set((x) => ({ ...x, notes: v }))} placeholder="Notes" label="Block notes" maxLength={2000}
@@ -291,11 +291,11 @@ function ItemRow({ it, near, onChange, onEnter, onRemove, onBackspaceEmpty }: {
             if (ev.key === "Enter" && !ev.nativeEvent.isComposing) { ev.preventDefault(); onEnter(); }
             if (ev.key === "Backspace" && !it.text) { ev.preventDefault(); onBackspaceEmpty(); }
           }}
-          placeholder="Place to visit" aria-label="Place" className={cn(cell, "min-w-0 flex-1 text-[15px]", it.optional && "italic text-muted")}
+          placeholder="Place to visit" aria-label="Place" className={cn(cell, "min-w-0 flex-1 text-[14px] sm:text-[15px]", it.optional && "italic text-muted")}
         />
         {it.optional && <span className="mt-1 shrink-0 text-xs font-semibold italic text-muted">if there's time</span>}
         <MoneyField value={it.cost} onChange={(v) => onChange({ cost: v, costSource: "" })} currency={cur} label="Adult entry price"
-          className={cn("text-[13px] text-muted", it.cost == null && "no-print hidden group-focus-within/item:block sm:block sm:opacity-0 sm:focus:opacity-100 sm:group-hover/item:opacity-100 sm:group-focus-within/item:opacity-100")} />
+          className={cn("text-[12px] sm:text-[13px] text-muted", it.cost == null && "no-print hidden group-focus-within/item:block sm:block sm:opacity-0 sm:focus:opacity-100 sm:group-hover/item:opacity-100 sm:group-focus-within/item:opacity-100")} />
         {/* phones: actions appear only on the row being edited, so spot names get the full width */}
         <div className="no-print hidden transition group-focus-within/item:flex sm:flex sm:opacity-0 sm:group-focus-within/item:opacity-100 sm:group-hover/item:opacity-100">
           <IconBtn label={it.optional ? "Mark as a must-do" : "Only if there's time"} onClick={() => onChange({ optional: !it.optional })} active={it.optional}><CircleHelp className="size-3.5" /></IconBtn>
