@@ -1,0 +1,397 @@
+"use client";
+import { useMemo, useState } from "react";
+import {
+  ArrowDown, ArrowUp, BedDouble, ChevronDown, CircleHelp, CopyPlus, ExternalLink, Map as MapIcon, MapPin, MoreHorizontal, Navigation, Plus, SortAsc,
+  StickyNote, Trash2, TriangleAlert, X, Clock, Hourglass,
+} from "lucide-react";
+import { cn } from "@/lib/client/api";
+import {
+  type Activity, type Day, type Entry, type Gap, type Item, type Travel, type TravelMode,
+  MODE_ICON, MODE_LABEL, TRAVEL_MODES, analyseDay, baseCity, dayDate, fmtDay, fmtDuration, fmtTime, lastPlace, mapsDayRoute, mapsDirections, mapsSearch,
+  newActivity, newDay, newItem, newTravel, nextStart, sortByTime, travelArrive, travelMinutes, uid,
+} from "@/lib/itinerary";
+import { AutoText, AutoWidth, DurationField, IconBtn, MoneyField, TimeField, cell } from "@/components/fields";
+import { Menu } from "./trip-editor";
+import { move, useTrip } from "./context";
+
+/* ================================================================== */
+
+export function ItineraryTab() {
+  const { trip, setDays, focus, goToDay } = useTrip();
+  const { days, startDate } = trip;
+
+  const addDay = (after = days.length - 1) => setDays((ds) => {
+    const prev = ds[after];
+    const d = newDay(prev ? baseCity(prev.city) : "", prev?.hotel ?? "");
+    focus(`city-${d.id}`);
+    const a = ds.slice(); a.splice(after + 1, 0, d); return a;
+  });
+
+  return (
+    <div>
+      {/* jump between days */}
+      {days.length > 3 && (
+        <div className="no-print sticky top-[6.25rem] z-10 -mx-3 mb-3 overflow-x-auto bg-bg/90 px-3 py-2 backdrop-blur sm:-mx-6 sm:px-6 md:top-11">
+          <div className="flex gap-1.5">
+            {days.map((d, i) => (
+              <button key={d.id} onClick={() => goToDay(i)}
+                className="shrink-0 rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium hover:border-accent hover:text-accent">
+                {fmtDay(dayDate(startDate, i), { day: "numeric", month: "short" }) || `Day ${i + 1}`}
+                {d.city && <span className="ml-1 font-normal text-muted">{baseCity(d.city)}</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="print-table overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
+        <div className="hidden border-b border-line bg-surface2/60 text-[11px] font-semibold uppercase tracking-wider text-muted md:grid md:grid-cols-[minmax(210px,26%)_1fr]">
+          <div className="border-r border-line px-4 py-2.5">Date · Where · Stay</div>
+          <div className="px-4 py-2.5">Plan</div>
+        </div>
+        {days.map((d, i) => <DayRow key={d.id} day={d} index={i} onInsertAfter={() => addDay(i)} />)}
+        <button onClick={() => addDay()} className="no-print flex w-full items-center justify-center gap-2 py-3.5 text-sm font-medium text-accent hover:bg-surface2/60">
+          <Plus className="size-4" />Add day
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ================================================================== */
+
+function DayRow({ day: d, index: i, onInsertAfter }: { day: Day; index: number; onInsertAfter: () => void }) {
+  const { trip, setDays, focus, showGaps, defaultMode } = useTrip();
+  const count = trip.days.length;
+  const date = dayDate(trip.startDate, i);
+  const setDay = (fn: (d: Day) => Day) => setDays((ds) => ds.map((x, j) => (j === i ? fn(x) : x)));
+  const gaps = useMemo(() => analyseDay(d.entries), [d.entries]);
+  const sorted = useMemo(() => sortByTime(d.entries).every((e, k) => e === d.entries[k]), [d.entries]);
+  const spots = d.entries.reduce((n, e) => n + (e.kind === "activity" ? e.items.filter((x) => x.text.trim()).length : 0), 0);
+  const travel = d.entries.reduce((n, e) => n + (e.kind === "travel" ? travelMinutes(e) ?? 0 : 0), 0);
+  const route = mapsDayRoute(d);
+  const prevCity = i > 0 ? baseCity(trip.days[i - 1].city) : "";
+
+  const insertEntry = (at: number, kind: "activity" | "travel") => setDay((day) => {
+    const prev = day.entries[at - 1];
+    let e: Entry;
+    if (kind === "activity") { e = newActivity(nextStart(prev)); focus(`title-${e.id}`); }
+    else {
+      const from = lastPlace(prev) || (at === 0 ? (day.hotel || prevCity) : "");
+      e = newTravel(nextStart(prev), from, defaultMode); focus(from ? `to-${e.id}` : `from-${e.id}`);
+    }
+    const entries = day.entries.slice(); entries.splice(at, 0, e);
+    return { ...day, entries };
+  });
+  const removeDay = () => {
+    if ((d.entries.length || d.hotel || d.notes) && !confirm(`Delete ${fmtDay(date) || `Day ${i + 1}`}${d.city ? ` (${d.city})` : ""} and everything planned on it?`)) return;
+    setDays((ds) => ds.filter((_, j) => j !== i));
+  };
+  const duplicateDay = () => setDays((ds) => {
+    const copy: Day = { ...d, id: uid(), entries: d.entries.map((e) => (e.kind === "activity" ? { ...e, id: uid(), items: e.items.map((x) => ({ ...x, id: uid() })) } : { ...e, id: uid() })) };
+    const a = ds.slice(); a.splice(i + 1, 0, copy); return a;
+  });
+
+  return (
+    <section id={`day-${i + 1}`} className="print-row grid scroll-mt-40 border-b border-line md:grid-cols-[minmax(210px,26%)_1fr]" aria-label={`Day ${i + 1}`}>
+      {/* LEFT */}
+      <div className="space-y-1.5 border-line bg-surface2/35 px-4 py-4 md:border-r">
+        <div className="flex items-start gap-2">
+          <div className="flex-1">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-accent">Day {i + 1}</div>
+            <div className="text-[15px] font-semibold">{fmtDay(date, { weekday: "short", day: "numeric", month: "short" }) || <span className="font-normal text-muted">Set a start date</span>}</div>
+          </div>
+          <div className="no-print">
+            <Menu label={`Day ${i + 1} options`} align="right" trigger={<span className="grid size-7 place-items-center rounded-md text-muted hover:bg-surface2 hover:text-ink"><MoreHorizontal className="size-4" /></span>} items={[
+              { label: "Move day up", icon: ArrowUp, onClick: () => setDays((ds) => move(ds, i, i - 1)), disabled: i === 0 },
+              { label: "Move day down", icon: ArrowDown, onClick: () => setDays((ds) => move(ds, i, i + 1)), disabled: i === count - 1 },
+              { label: "Insert day after", icon: Plus, onClick: onInsertAfter },
+              { label: "Duplicate day", icon: CopyPlus, onClick: duplicateDay },
+              { label: "Sort plan by time", icon: SortAsc, onClick: () => setDay((x) => ({ ...x, entries: sortByTime(x.entries) })) },
+              { label: "Delete day", icon: Trash2, onClick: removeDay, danger: true, disabled: count <= 1 },
+            ]} />
+          </div>
+        </div>
+        <input
+          data-focus={`city-${d.id}`} value={d.city} onChange={(e) => setDay((x) => ({ ...x, city: e.target.value }))}
+          placeholder={prevCity ? `${prevCity} → …` : "City"} aria-label={`Day ${i + 1} city`} maxLength={200}
+          className={cn(cell, "text-lg font-semibold")}
+        />
+        <div className="flex items-start gap-1.5">
+          <BedDouble className="mt-[5px] size-4 shrink-0 text-muted" aria-hidden />
+          <AutoText value={d.hotel} onChange={(v) => setDay((x) => ({ ...x, hotel: v }))} placeholder="Hotel for the night" label={`Day ${i + 1} hotel`} maxLength={300} className="text-sm" />
+        </div>
+        <AutoText value={d.notes} onChange={(v) => setDay((x) => ({ ...x, notes: v }))} placeholder="Day notes" label={`Day ${i + 1} notes`} maxLength={2000} className={cn("text-xs italic text-muted", !d.notes && "no-print")} />
+        {(spots > 0 || travel > 0 || route) && (
+          <div className="no-print flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs text-muted">
+            {spots > 0 && <span className="inline-flex items-center gap-1"><MapPin className="size-3" />{spots} spot{spots === 1 ? "" : "s"}</span>}
+            {travel > 0 && <span className="inline-flex items-center gap-1"><Clock className="size-3" />{fmtDuration(travel)} travel</span>}
+            {route && <a href={route} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-accent hover:underline"><MapIcon className="size-3" />Map this day</a>}
+          </div>
+        )}
+      </div>
+
+      {/* RIGHT */}
+      <div className="min-w-0 px-2 py-3 sm:px-3">
+        {d.entries.length === 0 && <p className="no-print px-2 py-1.5 text-sm text-muted">Nothing planned yet.</p>}
+        <ol>
+          {d.entries.map((e, ei) => (
+            <li key={e.id}>
+              {ei > 0 && <GapLine gap={showGaps ? gaps[ei] : null} onFix={(t) => setDay((x) => ({ ...x, entries: x.entries.map((y, k) => (k === ei ? { ...y, time: t } : y)) }))}
+                onInsertTravel={e.kind === "activity" && d.entries[ei - 1]?.kind === "activity" ? () => insertEntry(ei, "travel") : undefined} />}
+              {e.kind === "activity"
+                ? <BlockRow e={e} day={d} suggestedStart={ei > 0 ? nextStart(d.entries[ei - 1]) : ""} first={ei === 0} last={ei === d.entries.length - 1}
+                    set={(fn) => setDay((x) => ({ ...x, entries: x.entries.map((y) => (y.id === e.id ? fn(y as Activity) : y)) }))}
+                    remove={() => setDay((x) => ({ ...x, entries: x.entries.filter((y) => y.id !== e.id) }))}
+                    moveBy={(dir) => setDay((x) => ({ ...x, entries: move(x.entries, ei, ei + dir) }))}
+                    insertTravelAfter={() => insertEntry(ei + 1, "travel")} />
+                : <TravelRow e={e} day={d} first={ei === 0} last={ei === d.entries.length - 1}
+                    set={(fn) => setDay((x) => ({ ...x, entries: x.entries.map((y) => (y.id === e.id ? fn(y as Travel) : y)) }))}
+                    remove={() => setDay((x) => ({ ...x, entries: x.entries.filter((y) => y.id !== e.id) }))}
+                    moveBy={(dir) => setDay((x) => ({ ...x, entries: move(x.entries, ei, ei + dir) }))} />}
+            </li>
+          ))}
+        </ol>
+        <div className="no-print mt-2 flex flex-wrap gap-1 px-1">
+          <button onClick={() => insertEntry(d.entries.length, "activity")} className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-accent hover:bg-accent/10"><Plus className="size-3.5" />Time block</button>
+          <button onClick={() => insertEntry(d.entries.length, "travel")} className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-ink/70 hover:bg-surface2 hover:text-ink"><Plus className="size-3.5" />Travel</button>
+          {!sorted && <button onClick={() => setDay((x) => ({ ...x, entries: sortByTime(x.entries) }))} className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-warn hover:bg-warn/10"><SortAsc className="size-3.5" />Sort by time</button>}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ================================================================== */
+
+function GapLine({ gap, onFix, onInsertTravel }: { gap: Gap | null; onFix: (t: string) => void; onInsertTravel?: () => void }) {
+  const { fmt } = useTrip();
+  if (!gap && !onInsertTravel) return <div className="h-1.5" />;
+  return (
+    <div className="group/gap no-print flex min-h-6 items-center gap-2 py-0.5 pl-[4.5rem] sm:pl-[5.25rem]">
+      {gap?.kind === "clash" && (
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-bad/10 px-2 py-0.5 text-[11px] font-medium text-bad">
+          <TriangleAlert className="size-3" />Starts {fmtDuration(gap.minutes)} before the previous ends ({fmtTime(gap.at, fmt)})
+          <button onClick={() => onFix(gap.at)} className="ml-1 rounded-full bg-bad px-1.5 text-white hover:brightness-110">Start at {fmtTime(gap.at, fmt)}</button>
+        </span>
+      )}
+      {gap?.kind === "tight" && <span className="inline-flex items-center gap-1 rounded-full bg-warn/12 px-2 py-0.5 text-[11px] font-medium text-warn"><Hourglass className="size-3" />Only {gap.minutes} min to change</span>}
+      {gap?.kind === "free" && <span className="inline-flex items-center gap-1 text-[11px] text-muted"><Clock className="size-3" />{fmtDuration(gap.minutes)} free</span>}
+      {onInsertTravel && (
+        <button onClick={onInsertTravel} className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-muted opacity-0 transition hover:bg-surface2 hover:text-ink focus:opacity-100 group-hover/gap:opacity-100">
+          <Plus className="size-3" />travel here
+        </button>
+      )}
+    </div>
+  );
+}
+
+/* ================================================================== */
+
+type RowProps<T> = { e: T; day: Day; first: boolean; last: boolean; set: (fn: (x: T) => T) => void; remove: () => void; moveBy: (dir: -1 | 1) => void };
+
+function BlockRow({ e, day, first, last, set, remove, moveBy, insertTravelAfter, suggestedStart }: RowProps<Activity> & { insertTravelAfter: () => void; suggestedStart: string }) {
+  const { fmt, focus } = useTrip();
+  const [noteOpen, setNoteOpen] = useState(false);
+  const near = baseCity(day.city);
+
+  const addItem = (after: number) => set((x) => {
+    const it = newItem(); focus(`item-${it.id}`);
+    const items = x.items.slice(); items.splice(after + 1, 0, it); return { ...x, items };
+  });
+  const setItem = (id: string, patch: Partial<Item>) => set((x) => ({ ...x, items: x.items.map((it) => (it.id === id ? { ...it, ...patch } : it)) }));
+  const removeItem = (idx: number) => set((x) => {
+    const prev = x.items[idx - 1];
+    focus(prev ? `item-${prev.id}` : `title-${x.id}`);
+    return { ...x, items: x.items.filter((_, k) => k !== idx) };
+  });
+
+  return (
+    <div className="group/entry grid grid-cols-[4.25rem_1fr_auto] items-start gap-x-1.5 rounded-xl px-1 py-1 hover:bg-surface2/40 sm:grid-cols-[5rem_1fr_auto] sm:px-2">
+      <div className="flex flex-col pt-px text-sm">
+        <TimeField value={e.time} onChange={(v) => set((x) => ({ ...x, time: v }))} label="Start time" format={fmt} className="font-semibold" suggested={e.time ? "" : suggestedStart} />
+        <TimeField value={e.endTime} onChange={(v) => set((x) => ({ ...x, endTime: v }))} label="End time" format={fmt} placeholder="until" className="text-xs text-muted" />
+      </div>
+
+      <div className="min-w-0">
+        <input
+          data-focus={`title-${e.id}`} value={e.title} onChange={(ev) => set((x) => ({ ...x, title: ev.target.value }))} maxLength={300}
+          onKeyDown={(ev) => {
+            if (ev.key === "Enter" && !ev.nativeEvent.isComposing) {
+              ev.preventDefault();
+              if (e.items.length) document.querySelector<HTMLElement>(`[data-focus="item-${e.items[0].id}"]`)?.focus();
+              else addItem(-1);
+            }
+          }}
+          placeholder="Place or plan (e.g. Nagoya)" aria-label="Block title" className={cn(cell, "font-semibold")}
+        />
+        {e.notes || noteOpen ? (
+          <AutoText value={e.notes} onChange={(v) => set((x) => ({ ...x, notes: v }))} placeholder="Notes" label="Block notes" maxLength={2000}
+            autoFocus={noteOpen && !e.notes} onBlur={() => setNoteOpen(false)} className="text-xs text-muted" />
+        ) : null}
+        {e.items.length > 0 && (
+          <ul className="mt-0.5">
+            {e.items.map((it, idx) => (
+              <ItemRow key={it.id} it={it} near={near}
+                onChange={(p) => setItem(it.id, p)}
+                onEnter={() => addItem(idx)}
+                onRemove={() => removeItem(idx)}
+                onBackspaceEmpty={() => removeItem(idx)}
+              />
+            ))}
+          </ul>
+        )}
+        <button onClick={() => addItem(e.items.length - 1)} className="no-print ml-[3px] mt-0.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted opacity-60 hover:bg-surface2 hover:text-ink hover:opacity-100 group-hover/entry:opacity-100">
+          <Plus className="size-3" />spot
+        </button>
+      </div>
+
+      <div className="no-print opacity-100 transition sm:opacity-0 sm:group-focus-within/entry:opacity-100 sm:group-hover/entry:opacity-100">
+        <Menu label="Block options" trigger={<span className="grid size-7 place-items-center rounded-md text-muted hover:bg-surface2 hover:text-ink"><MoreHorizontal className="size-4" /></span>} items={[
+          { label: "Add note", icon: StickyNote, onClick: () => setNoteOpen(true), disabled: !!e.notes },
+          { label: "Add travel after", icon: Navigation, onClick: insertTravelAfter },
+          { label: "Move up", icon: ArrowUp, onClick: () => moveBy(-1), disabled: first },
+          { label: "Move down", icon: ArrowDown, onClick: () => moveBy(1), disabled: last },
+          { label: "Delete block", icon: Trash2, onClick: remove, danger: true },
+        ]} />
+      </div>
+    </div>
+  );
+}
+
+function ItemRow({ it, near, onChange, onEnter, onRemove, onBackspaceEmpty }: {
+  it: Item; near: string; onChange: (p: Partial<Item>) => void; onEnter: () => void; onRemove: () => void; onBackspaceEmpty: () => void;
+}) {
+  const { cur } = useTrip();
+  const [noteOpen, setNoteOpen] = useState(false);
+  return (
+    <li className="group/item">
+      <div className="flex items-start gap-1">
+        <span className={cn("mt-[11px] size-1.5 shrink-0 rounded-full", it.optional ? "border border-muted bg-transparent" : "bg-ink/50")} aria-hidden />
+        <input
+          data-focus={`item-${it.id}`} value={it.text} onChange={(ev) => onChange({ text: ev.target.value })} maxLength={300}
+          onKeyDown={(ev) => {
+            if (ev.key === "Enter" && !ev.nativeEvent.isComposing) { ev.preventDefault(); onEnter(); }
+            if (ev.key === "Backspace" && !it.text) { ev.preventDefault(); onBackspaceEmpty(); }
+          }}
+          placeholder="Spot" aria-label="Spot" className={cn(cell, "min-w-0 flex-1 text-[14px]", it.optional && "italic text-muted")}
+        />
+        {it.optional && <span className="mt-1 shrink-0 rounded-full bg-surface2 px-1.5 text-[10px] font-medium uppercase leading-5 tracking-wide text-muted">maybe</span>}
+        <MoneyField value={it.cost} onChange={(v) => onChange({ cost: v })} currency={cur}
+          className={cn("text-[13px] text-muted", it.cost == null && "no-print hidden group-focus-within/item:block sm:block sm:opacity-0 sm:focus:opacity-100 sm:group-hover/item:opacity-100 sm:group-focus-within/item:opacity-100")} />
+        {/* phones: actions appear only on the row being edited, so spot names get the full width */}
+        <div className="no-print hidden transition group-focus-within/item:flex sm:flex sm:opacity-0 sm:group-focus-within/item:opacity-100 sm:group-hover/item:opacity-100">
+          <IconBtn label={it.optional ? "Mark as must-do" : "Mark as maybe"} onClick={() => onChange({ optional: !it.optional })} active={it.optional}><CircleHelp className="size-3.5" /></IconBtn>
+          {it.text.trim()
+            ? <a href={mapsSearch(it.text, near)} target="_blank" rel="noreferrer" aria-label="Open in Google Maps" title="Open in Google Maps" className="grid size-7 place-items-center rounded-md text-muted hover:bg-surface2 hover:text-ink"><MapPin className="size-3.5" /></a>
+            : <span className="size-7" />}
+          <IconBtn label="Add sub-note" onClick={() => setNoteOpen(true)} disabled={!!it.note}><StickyNote className="size-3.5" /></IconBtn>
+          <IconBtn label="Remove spot" onClick={onRemove} danger><X className="size-3.5" /></IconBtn>
+        </div>
+      </div>
+      {(it.note || noteOpen) && (
+        <div className="ml-6 flex items-start gap-1.5">
+          <span className="mt-[9px] h-px w-2 shrink-0 bg-muted/60" aria-hidden />
+          <AutoText value={it.note} onChange={(v) => onChange({ note: v })} placeholder="Detail (e.g. opening hours, what to see)" label="Spot detail" maxLength={1000}
+            autoFocus={noteOpen && !it.note} onBlur={() => setNoteOpen(false)} className="text-xs text-muted" />
+        </div>
+      )}
+    </li>
+  );
+}
+
+/* ================================================================== */
+
+function TravelRow({ e, day, first, last, set, remove, moveBy }: RowProps<Travel>) {
+  const { fmt, cur } = useTrip();
+  const [open, setOpen] = useState(!!(e.service || e.cost != null || e.link || e.bookBy || e.notes));
+  const arrive = travelArrive(e);
+  const mins = travelMinutes(e);
+  const gm = mapsDirections(withNear(e.from, day), withNear(e.to, day), e.mode);
+  const upd = (p: Partial<Travel>) => set((x) => ({ ...x, ...p }));
+
+  return (
+    <div className="group/entry relative grid grid-cols-[4.25rem_1fr_auto] items-start gap-x-1.5 rounded-xl border border-dashed border-accent/35 bg-accent/[0.045] px-1 py-1.5 text-[13px] sm:grid-cols-[5rem_1fr_auto] sm:px-2">
+      <div className="pt-px">
+        <TimeField value={e.time} onChange={(v) => upd({ time: v })} label="Departure time" format={fmt} placeholder="leave" className="text-sm font-medium" />
+      </div>
+
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
+          <label className="relative inline-flex items-center">
+            <span className="pointer-events-none absolute left-1.5 text-sm" aria-hidden>{MODE_ICON[e.mode]}</span>
+            <select value={e.mode} onChange={(ev) => upd({ mode: ev.target.value as TravelMode })} aria-label="Travel mode"
+              className={cn(cell, "w-auto cursor-pointer appearance-none py-0.5 pl-7 pr-5 font-medium")}>
+              {TRAVEL_MODES.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-1 size-3 text-muted" />
+          </label>
+          <AutoWidth focusKey={`from-${e.id}`} value={e.from} onChange={(v) => upd({ from: v })} placeholder="from" label="From" />
+          <span className="text-muted" aria-hidden>→</span>
+          <AutoWidth focusKey={`to-${e.id}`} value={e.to} onChange={(v) => upd({ to: v })} placeholder="to" label="To" />
+          <span className="inline-flex items-center gap-0.5 text-muted">
+            <Clock className="size-3.5" aria-hidden />
+            <DurationField value={e.minutes} onChange={(v) => upd({ minutes: v })} suggested={e.minutes == null ? mins : null} />
+          </span>
+          <span className="inline-flex items-center gap-0.5 text-muted">
+            <span className="text-xs">arrive</span>
+            <TimeField value={e.arrive} onChange={(v) => upd({ arrive: v })} label="Arrival time" format={fmt} suggested={!e.arrive ? arrive : ""} placeholder="--" />
+          </span>
+        </div>
+
+        <div className="no-print mt-1 flex flex-wrap items-center gap-1.5">
+          <button onClick={() => upd({ booked: !e.booked })} aria-pressed={e.booked}
+            className={cn("inline-flex h-6 items-center gap-1 rounded-full px-2 text-[11px] font-medium transition",
+              e.booked ? "bg-good/15 text-good" : "bg-surface2 text-muted hover:text-ink")}>
+            {e.booked ? "✓ Booked" : "Not booked"}
+          </button>
+          {gm && (
+            <a href={gm} target="_blank" rel="noreferrer" title="Check the route and travel time on Google Maps"
+              className="inline-flex h-6 items-center gap-1 rounded-full bg-surface px-2 text-[11px] font-medium text-accent ring-1 ring-line hover:ring-accent">
+              <Navigation className="size-3" />Check route
+            </a>
+          )}
+          {!open && e.service && <span className="rounded-full bg-surface px-2 text-[11px] leading-6 ring-1 ring-line">{e.service}</span>}
+          {!open && e.cost != null && <span className="rounded-full bg-surface px-2 text-[11px] leading-6 ring-1 ring-line">{cur}{e.cost.toLocaleString()}</span>}
+          {e.link && <a href={e.link} target="_blank" rel="noreferrer" className="inline-flex h-6 items-center gap-1 rounded-full bg-surface px-2 text-[11px] font-medium ring-1 ring-line hover:ring-accent"><ExternalLink className="size-3" />Booking</a>}
+          <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="inline-flex h-6 items-center gap-0.5 rounded-full px-1.5 text-[11px] text-muted hover:bg-surface2 hover:text-ink">
+            {open ? "Less" : "Details"}<ChevronDown className={cn("size-3 transition", open && "rotate-180")} />
+          </button>
+        </div>
+
+        {open && (
+          <div className="mt-1.5 grid gap-x-3 gap-y-1 rounded-lg bg-surface/70 p-2 ring-1 ring-line sm:grid-cols-2">
+            <Field label="Service"><input value={e.service} onChange={(ev) => upd({ service: ev.target.value })} placeholder="e.g. Willer bus WX716, JR Hida 3" maxLength={200} aria-label="Service" className={cell} /></Field>
+            <Field label="Cost"><MoneyField value={e.cost} onChange={(v) => upd({ cost: v })} currency={cur} className="w-28 text-left" /></Field>
+            <Field label="Booking link"><input value={e.link} onChange={(ev) => upd({ link: ev.target.value.trim() })} placeholder="https://…" maxLength={2000} aria-label="Booking link" inputMode="url"
+              className={cn(cell, e.link && !/^https?:\/\//i.test(e.link) && "!border-bad")} /></Field>
+            <Field label="Book by"><input type="date" value={e.bookBy} onChange={(ev) => upd({ bookBy: ev.target.value })} aria-label="Book by" className={cn(cell, "w-auto")} /></Field>
+            <div className="sm:col-span-2"><Field label="Notes"><AutoText value={e.notes} onChange={(v) => upd({ notes: v })} placeholder="Platform, timetable, transfer tips…" label="Travel notes" maxLength={2000} /></Field></div>
+          </div>
+        )}
+        {!open && e.notes && <p className="mt-1 whitespace-pre-line text-xs text-muted">{e.notes}</p>}
+      </div>
+
+      <div className="no-print opacity-100 transition sm:opacity-0 sm:group-focus-within/entry:opacity-100 sm:group-hover/entry:opacity-100">
+        <Menu label="Travel options" trigger={<span className="grid size-7 place-items-center rounded-md text-muted hover:bg-surface2 hover:text-ink"><MoreHorizontal className="size-4" /></span>} items={[
+          { label: "Swap from / to", icon: SortAsc, onClick: () => upd({ from: e.to, to: e.from }) },
+          { label: "Move up", icon: ArrowUp, onClick: () => moveBy(-1), disabled: first },
+          { label: "Move down", icon: ArrowDown, onClick: () => moveBy(1), disabled: last },
+          { label: "Delete travel", icon: Trash2, onClick: remove, danger: true },
+        ]} />
+      </div>
+    </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return <label className="flex items-center gap-2"><span className="w-20 shrink-0 text-[11px] font-medium uppercase tracking-wide text-muted">{label}</span><span className="min-w-0 flex-1">{children}</span></label>;
+}
+
+/** Help Google Maps with short names ("Hotel", "Ropeway") by adding the day's city. */
+function withNear(place: string, day: Day) {
+  const near = baseCity(day.city);
+  const p = place.trim();
+  if (!p || !near || p.toLowerCase().includes(near.toLowerCase()) || p.split(/\s+/).length > 3) return p;
+  return `${p}, ${near}`;
+}

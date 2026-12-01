@@ -8,22 +8,32 @@ a **two-column table**, one row per day.
 | **Day 1** · Sun, 20 Dec 2026<br>**Tokyo**<br>🏨 Hotel Gracery Shinjuku | 09:00–11:00 Senso-ji<br>*11:00 🚆 Train · Asakusa → Ueno · 20 min*<br>11:20 Ueno Park |
 
 ## What it does
-- Trips list → create a trip with a name, first day and number of days.
-- Each day: **date** (worked out from the first day), **city**, **hotel for the night**, day notes.
-- Hour-by-hour plan: **activities** (start–end time, place, notes) and **travel rows** (mode, from → to, minutes; arrival time is calculated).
-  - Times can be typed loosely: `930`, `9:30`, `2pm`, `1430`.
-  - New rows start where the previous one ended; a travel row starts from where you just were.
-  - Press **Enter** in an activity to add the next one. Move rows up/down, "Sort by time", move/duplicate/insert/delete days.
-- Saves automatically.
-- **Copy for Google Docs** — copies a real 2-column table; paste it into a Doc. **Print / PDF** gives a clean table.
+- **Home** – greeting, the next trip with a countdown (or "today" when you're travelling), and a *Before you go*
+  list of overdue/upcoming to-dos, legs still to book and timing clashes.
+- **Trips** – all trips with search and filters; create, duplicate, delete; **Import from Google Docs**.
+- **Trip** (tabs):
+  - **Itinerary** – the 2-column table. Left: date (from the first day), city (`Osaka → Shiga`, `Nagoya ⇄ Inuyama`), hotel, notes.
+    Right: *time blocks* (time, place, bullet spots with prices / "maybe" / sub-notes) and *travel legs*
+    (mode, from → to, duration like `1.5h`/`1h30`, arrival time, booked, service, cost, booking link, book-by date).
+    Arrival = departure + duration; clashes ("starts 15 min before the train arrives"), tight changes and free time are
+    shown between rows with a one-click fix. "Check route" opens Google Maps directions; "Map this day" opens the day's route.
+  - **Transport** – every leg in one table: booked progress, total time travelling, total cost, book-by dates, links,
+    and city changes that have no travel leg yet.
+  - **To-do** – bookings and tasks with due dates, costs and links.
+  - **Food & lists** – a list per city (food to try, shopping…), with tick boxes.
+- **Copy for Google Docs** pastes back as the same 2-column table; **Print / PDF** gives a clean table.
+- **Settings** – name, 12h/24h time, theme, default currency and travel mode, timing hints, password, export (JSON), delete account.
 
-Everything else that used to be in Routiq (places database, maps, AI assistant, journal, expenses…) was removed
-to keep this simple. It's preserved in git history on the `claude/routiq-platform-architecture-p86qnc` branch.
-Old database tables from that version are left untouched (no data is deleted).
+The Google Docs importer (`src/lib/import.ts`) understands dates like `24 Dec Thu` (year from the weekday),
+times like `2:15am:` / `Maybe 6:30pm - 7.15pm`, `A to B (1.5hrs)` travel lines, `Flight from X 6h 20m` + `Arrive at Y`,
+bullets with `(¥1,000)` prices, sub-bullets, links, a "Todo" list and per-city lists after the table.
+
+Earlier Routiq features (places database, maps, AI assistant, journal, expenses…) are preserved in git history on the
+`claude/routiq-platform-architecture-p86qnc` branch. Old database tables from that version are left untouched.
 
 ## Stack
 Next.js 16 (App Router) · React 19 · Tailwind v4 · Prisma 6 + PostgreSQL · email/password login (bcrypt, signed HttpOnly cookie).
-An itinerary is one `TripPlan` row; its days are stored as JSON and validated with Zod (`src/lib/itinerary.ts`).
+A trip is one `TripPlan` row; its days and extras (to-dos, lists, currency) are JSON validated with Zod (`src/lib/itinerary.ts`). User preferences live in `User.prefs`.
 
 ## Run locally
 ```bash

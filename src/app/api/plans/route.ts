@@ -1,6 +1,7 @@
 import { body, route, z } from "@/lib/api";
 import { db } from "@/lib/db";
-import { newDay } from "@/lib/itinerary";
+import { daysSchema, extrasSchema, newDay } from "@/lib/itinerary";
+import { parsePrefs } from "@/lib/prefs";
 
 export const dynamic = "force-dynamic";
 
@@ -22,16 +23,24 @@ const createSchema = z.object({
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   dayCount: z.number().int().min(1).max(120).default(3),
   city: z.string().trim().max(200).default(""),
+  currency: z.string().trim().max(6).optional(),
+  // import: full content
+  days: daysSchema.min(1).optional(),
+  extras: extrasSchema.optional(),
 });
 
 export const POST = route(async ({ user, req }) => {
   const input = await body(req, createSchema);
+  const prefs = parsePrefs(user.prefs);
+  const extras = input.extras ?? { currency: "", todos: [], lists: [] };
+  if (!extras.currency) extras.currency = input.currency ?? prefs.currency;
   const plan = await db.tripPlan.create({
     data: {
       userId: user.id,
       title: input.title,
       startDate: input.startDate ? new Date(`${input.startDate}T00:00:00Z`) : null,
-      days: Array.from({ length: input.dayCount }, () => newDay(input.city)),
+      days: input.days ?? Array.from({ length: input.dayCount }, () => newDay(input.city)),
+      extras,
     },
     select: { id: true },
   });

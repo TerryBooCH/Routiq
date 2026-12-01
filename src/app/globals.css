@@ -31,6 +31,8 @@ button, a, [role="tab"], [role="button"] { -webkit-tap-highlight-color: transpar
 ::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes drawer { from { transform: translateX(-100%); } to { transform: none; } }
+.drawer-in { animation: drawer .22s cubic-bezier(.2,.7,.2,1) both; }
 .page-enter { animation: rise .28s cubic-bezier(.2,.7,.2,1) both; }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .001ms !important; transition-duration: .001ms !important; } }
 .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }

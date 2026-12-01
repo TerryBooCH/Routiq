@@ -14,7 +14,8 @@ export const viewport: Viewport = {
   width: "device-width", initialScale: 1, viewportFit: "cover",
 };
 
-const themeScript = `try{var t=localStorage.getItem('routiq.theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t}catch(e){}`;
+// Runs before paint so there is no light/dark flash. The saved preference is mirrored to localStorage by PrefsProvider.
+const themeScript = `try{var p=localStorage.getItem('routiq.theme.pref')||'system';var d=p==='dark'||(p==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light'}catch(e){}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

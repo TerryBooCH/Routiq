@@ -18,6 +18,7 @@ model User {
   email        String   @unique
   name         String
   passwordHash String
+  prefs        Json     @default("{}")
   createdAt    DateTime @default(now())
 
   plans TripPlan[]
@@ -31,6 +32,7 @@ model TripPlan {
   title     String
   startDate DateTime? @db.Date
   days      Json      @default("[]")
+  extras    Json      @default("{}") /// to-dos, lists (e.g. food to try), currency
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 

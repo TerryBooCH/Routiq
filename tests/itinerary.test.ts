@@ -1,72 +1,127 @@
 import { describe, expect, it } from "vitest";
 import {
-  dayDate, entryEnd, parseTime, entryLine, fmtDay, fmtDuration, lastPlace, newActivity, newTravel, nextStart, parseDays, planInputSchema,
-  sortByTime, toHtmlTable, toPlainText, type Day,
+  analyseDay, baseCity, costs, dayDate, entryEnd, fmtDay, fmtDuration, fmtTime, lastPlace, mapsDayRoute, mapsDirections, newActivity, newItem, newTravel,
+  nextStart, parseDays, parseDuration, parseMoney, parseTime, planInputSchema, sortByTime, stays, toHtmlTable, toPlainText, travelArrive, travelMinutes, type Day,
 } from "@/lib/itinerary";
 
 const day = (): Day => ({
   id: "d1", city: "Tokyo", hotel: "Hotel Gracery <Shinjuku>", notes: "",
   entries: [
-    { ...newActivity("09:00"), id: "a", endTime: "11:00", title: "Senso-ji" },
-    { ...newTravel("11:00", "Asakusa"), id: "t", to: "Ueno", mode: "train", minutes: 15 },
-    { ...newActivity("11:15"), id: "b", title: "Ueno Park", notes: "Museum\ncafe" },
+    { ...newActivity("09:00", "Asakusa"), id: "a", endTime: "11:00", items: [{ ...newItem("Senso-ji"), cost: 0 }, { ...newItem("Nakamise"), note: "snacks" }] },
+    { ...newTravel("11:00", "Asakusa"), id: "t", to: "Ueno", mode: "subway", minutes: 15, cost: 200 },
+    { ...newActivity("11:15", "Ueno Park"), id: "b", items: [{ ...newItem("Tokyo National Museum"), cost: 1000 }, { ...newItem("Zoo"), optional: true, cost: 600 }] },
   ],
 });
 
-describe("itinerary helpers", () => {
-  it("derives day dates from the trip's first day (UTC, crosses month/year)", () => {
-    expect(fmtDay(dayDate("2026-12-31", 0))).toBe("Thu, 31 Dec 2026");
-    expect(fmtDay(dayDate("2026-12-31", 1))).toBe("Fri, 1 Jan 2027");
-    expect(dayDate(null, 3)).toBeNull();
-  });
-
-  it("computes travel arrival and suggests the next start time / place", () => {
-    const d = day();
-    expect(entryEnd(d.entries[1])).toBe("11:15");
-    expect(nextStart(d.entries[0])).toBe("11:00");
-    expect(nextStart(d.entries[1])).toBe("11:15");
-    expect(nextStart(d.entries[2])).toBe("11:15"); // no end time → falls back to start
-    expect(lastPlace(d.entries[1])).toBe("Ueno");
-    expect(entryEnd({ ...newTravel("23:30"), minutes: 45 })).toBe("00:15");
-  });
-
-  it("sorts by time but keeps untimed rows after their predecessor", () => {
-    const a = { ...newActivity("14:00"), id: "a" };
-    const b = { ...newActivity(""), id: "b" };
-    const c = { ...newActivity("09:00"), id: "c" };
-    expect(sortByTime([a, b, c]).map((e) => e.id)).toEqual(["c", "a", "b"]);
-  });
-
-  it("parses loosely typed times", () => {
+describe("time & money parsing", () => {
+  it("parses loosely typed times and formats 12h/24h", () => {
     expect(["9", "930", "9:30", "09.30", "2pm", "2:15 pm", "1430", "12am", "12pm", "", "25:00", "13pm", "abc"].map(parseTime))
       .toEqual(["09:00", "09:30", "09:30", "09:30", "14:00", "14:15", "14:30", "00:00", "12:00", "", null, null, null]);
+    expect(fmtTime("14:05", "12h")).toBe("2:05pm");
+    expect(fmtTime("00:30", "12h")).toBe("12:30am");
+    expect(fmtTime("14:05", "24h")).toBe("14:05");
   });
-
-  it("formats durations and lines", () => {
+  it("parses durations the way people write them", () => {
+    expect(["45", "45m", "1.5h", "1.5hrs", "1h30", "1h 30m", "6h 20m", "2 hrs", "1:30", "", "abc"].map(parseDuration))
+      .toEqual([45, 45, 90, 90, 90, 90, 380, 120, 90, null, undefined]);
     expect(fmtDuration(45)).toBe("45 min");
-    expect(fmtDuration(90)).toBe("1 h 30 min");
-    expect(fmtDuration(120)).toBe("2 h");
-    const d = day();
-    expect(entryLine(d.entries[0])).toBe("09:00–11:00  Senso-ji");
-    expect(entryLine(d.entries[1])).toBe("11:00  🚆 Train · Asakusa → Ueno · 15 min");
+    expect(fmtDuration(90)).toBe("1h 30m");
+    expect(fmtDuration(120)).toBe("2h");
   });
+  it("parses money", () => {
+    expect(parseMoney("¥1,000")).toBe(1000);
+    expect(parseMoney("")).toBeNull();
+    expect(parseMoney("free")).toBeUndefined();
+  });
+});
 
-  it("exports a 2-column HTML table with escaped text", () => {
-    const html = toHtmlTable("Japan & Korea", "2026-12-20", [day()]);
-    expect(html).toContain("<table");
+describe("travel legs", () => {
+  it("works out arrival from duration, or duration from arrival", () => {
+    expect(travelArrive({ ...newTravel("23:30"), minutes: 45 })).toBe("00:15");
+    const flight = { ...newTravel("02:15"), arrive: "09:35", minutes: 380 }; // 6h20 flight + 1h time zone
+    expect(travelArrive(flight)).toBe("09:35");
+    expect(travelMinutes({ ...newTravel("22:00"), arrive: "01:30" })).toBe(210);
+  });
+  it("suggests the next start time and place", () => {
+    const d = day();
+    expect(nextStart(d.entries[0])).toBe("11:00");
+    expect(nextStart(d.entries[1])).toBe("11:15");
+    expect(lastPlace(d.entries[0])).toBe("Nakamise");
+    expect(lastPlace(d.entries[1])).toBe("Ueno");
+    expect(entryEnd(d.entries[2])).toBe("");
+  });
+  it("flags clashes, tight changes and free time", () => {
+    const e = [
+      { ...newActivity("09:00"), endTime: "11:00" },
+      { ...newTravel("10:50"), minutes: 30 },        // leaves before the activity ends → clash 10 min
+      { ...newActivity("11:22") },                    // arrives 11:20, 2 min → tight
+      { ...newTravel("11:22"), minutes: 10 },         // previous has no end → nothing
+      { ...newActivity("13:00") },                    // arrive 11:32 → free 88 min
+    ];
+    expect(analyseDay(e)).toEqual([
+      null,
+      { kind: "clash", minutes: 10, at: "11:00" },
+      { kind: "tight", minutes: 2, at: "11:20" },
+      null,
+      { kind: "free", minutes: 88, at: "11:32" },
+    ]);
+    // past midnight: 22:00 activity to 00:30, then 00:45 travel → fine (15 min)
+    expect(analyseDay([{ ...newActivity("22:00"), endTime: "00:30" }, { ...newTravel("00:45"), minutes: 20 }])).toEqual([null, null]);
+  });
+  it("sorts by time, keeping after-midnight rows last", () => {
+    const a = { ...newActivity("22:00"), id: "a" }, b = { ...newActivity("00:30"), id: "b" }, c = { ...newActivity("09:00"), id: "c" };
+    expect(sortByTime([a, b]).map((x) => x.id)).toEqual(["a", "b"]);
+    expect(sortByTime([c, a, b]).map((x) => x.id)).toEqual(["c", "a", "b"]);
+  });
+});
+
+describe("days, stays, costs, links", () => {
+  it("derives dates", () => {
+    expect(fmtDay(dayDate("2026-12-31", 1), { weekday: "short", day: "numeric", month: "short", year: "numeric" })).toBe("Fri, 1 Jan 2027");
+    expect(dayDate(null, 3)).toBeNull();
+  });
+  it("finds the base city and groups stays", () => {
+    expect(baseCity("Osaka -> Shiga")).toBe("Shiga");
+    expect(baseCity("Nagoya ⇄ Inuyama")).toBe("Nagoya");
+    expect(baseCity("Kyoto")).toBe("Kyoto");
+    const mk = (city: string, hotel = ""): Day => ({ id: city, city, hotel, notes: "", entries: [] });
+    expect(stays([mk("Osaka → Nagoya", "H1"), mk("Nagoya ⇄ Inuyama", "H1"), mk("Nagoya → Takayama", "H2"), mk("Takayama", "H2")]))
+      .toEqual([{ city: "Nagoya", hotel: "H1", from: 0, nights: 2 }, { city: "Takayama", hotel: "H2", from: 2, nights: 2 }]);
+  });
+  it("adds up costs (maybe-spots excluded)", () => {
+    expect(costs([day()])).toEqual({ spots: 1000, transport: 200, total: 1200 });
+  });
+  it("builds Google Maps links", () => {
+    expect(mapsDirections("Asakusa", "Ueno", "subway")).toBe("https://www.google.com/maps/dir/?api=1&origin=Asakusa&destination=Ueno&travelmode=transit");
+    expect(mapsDirections("A", "B", "flight")).toBeNull();
+    const r = mapsDayRoute(day())!;
+    const q = new URL(r).searchParams;
+    expect(q.get("origin")).toBe("Senso-ji, Tokyo");
+    expect(q.get("waypoints")).toBe("Nakamise, Tokyo|Ueno");
+    expect(r).not.toContain("Zoo");
+  });
+  it("exports a 2-column table like the Google Doc", () => {
+    const html = toHtmlTable("Japan & Korea", "2026-12-20", [day()], "12h", "¥");
     expect((html.match(/<td/g) || []).length).toBe(2);
     expect(html).toContain("Japan &amp; Korea");
     expect(html).toContain("Hotel Gracery &lt;Shinjuku&gt;");
-    expect(html).toContain("Museum<br>cafe");
-    expect(html).toContain("Sun, 20 Dec 2026");
-    expect(toPlainText("Japan", null, [day()])).toContain("Day 1 — Tokyo");
+    expect(html).toContain("<b>9:00am – 11:00am:</b> Asakusa");
+    expect(html).toContain("<li>Tokyo National Museum (¥1,000)</li>");
+    expect(html).toContain("<li>(maybe) Zoo (¥600)</li>");
+    expect(html).toContain("Nakamise<ul><li>snacks</li></ul>");
+    expect(html).toContain("Sun 20 Dec");
+    expect(toPlainText("Japan", null, [day()], "24h", "¥")).toContain("11:00: 🚇 Asakusa → Ueno  (15 min)  arrive 11:15  ¥200");
   });
-
-  it("validates input and tolerates bad stored data", () => {
+  it("validates input and upgrades old saved data", () => {
     expect(planInputSchema.safeParse({ title: "x", startDate: null, days: [day()] }).success).toBe(true);
     expect(planInputSchema.safeParse({ title: "x", startDate: null, days: [{ ...day(), entries: [{ ...newActivity("25:00") }] }] }).success).toBe(false);
-    expect(planInputSchema.safeParse({ title: " ", startDate: null, days: [] }).success).toBe(false);
+    expect(planInputSchema.safeParse({ title: "x", startDate: null, days: [], extras: { todos: [{ id: "t", link: "javascript:alert(1)" }] } }).success).toBe(false);
     expect(parseDays("garbage")).toEqual([]);
-    expect(parseDays([{ id: "x" }])).toEqual([{ id: "x", city: "", hotel: "", notes: "", entries: [] }]);
+    // v1 rows (no items / no new travel fields) still load
+    const v1 = [{ id: "x", city: "Tokyo", entries: [{ id: "a", kind: "activity", time: "09:00", endTime: "", title: "Senso-ji", notes: "" }, { id: "t", kind: "travel", time: "", from: "A", to: "B", mode: "train", minutes: 5, notes: "" }, { id: "bad", kind: "nope" }] }];
+    const d = parseDays(v1)[0];
+    expect(d.entries).toHaveLength(2);
+    expect(d.entries[0]).toMatchObject({ title: "Senso-ji", items: [] });
+    expect(d.entries[1]).toMatchObject({ arrive: "", booked: false, cost: null });
   });
 });
