@@ -55,7 +55,7 @@ export function FareButton({ query, date, onFound, label = "Find adult fare", cl
       if (r.found) {
         onFound(r.amount, r.sources[0]?.url ?? "");
         setMsg({ text: r.note ? `Adult: ${r.note}` : "Adult price found", url: r.sources[0]?.url, link: "source" });
-      } else setMsg({ text: r.note === "no-key" ? "Online lookup is off" : r.note || "Couldn't find it", url: r.searchUrl, link: "search Google" });
+      } else setMsg({ text: r.note === "no-key" ? "Add an AI key in Settings to look prices up" : r.note || "Couldn't find it", url: r.searchUrl, link: "search Google" });
     } catch (e) {
       setMsg({ text: e instanceof Error ? e.message : "Lookup failed", url: fareSearchUrl(query), link: "search Google" });
     } finally { setBusy(false); }

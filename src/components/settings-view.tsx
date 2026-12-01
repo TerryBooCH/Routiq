@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
-import { Check, Download, KeyRound, Loader2, Monitor, Moon, Palette, Sun, Trash2, User } from "lucide-react";
+import { Check, Download, KeyRound, Loader2, Monitor, Moon, Palette, Sparkles, Sun, Trash2, User } from "lucide-react";
+import { AiSettingsSection } from "@/components/ai-settings";
 import { api, cn } from "@/lib/client/api";
 import { MODE_LABEL, TRAVEL_MODES, type TravelMode } from "@/lib/itinerary";
 import type { Prefs } from "@/lib/prefs";
@@ -53,6 +54,8 @@ export function SettingsView() {
           <Toggle checked={prefs.showGaps} onChange={(v) => savePrefs({ showGaps: v })} label="Show timing hints" />
         </Row>
       </Section>
+
+      <Section icon={<Sparkles className="size-4" />} title="AI"><AiSettingsSection flash={flash} /></Section>
 
       <Section icon={<KeyRound className="size-4" />} title="Password"><PasswordForm onDone={() => flash("Password changed")} /></Section>
 

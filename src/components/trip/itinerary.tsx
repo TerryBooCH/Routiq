@@ -40,7 +40,7 @@ export function ItineraryTab() {
       } catch (e) { why = e instanceof Error ? e.message : "Lookup failed"; }
       setFinding({ done: k + 1, of: todo.length, found });
       // the search itself is down or the daily limit is hit: stop instead of failing every place
-      if (!found && /not available|limit/i.test(why)) { setFinding({ done: todo.length, of: todo.length, found, why }); break; }
+      if (!found && /search failed|limit/i.test(why)) { setFinding({ done: todo.length, of: todo.length, found, why }); break; }
     }
     setFinding((f) => f && { ...f, why: f.why ?? (found < todo.length && why ? why : undefined) });
     setTimeout(() => setFinding(null), 8000);

@@ -19,6 +19,7 @@ model User {
   name         String
   passwordHash String
   prefs        Json     @default("{}")
+  ai           Json     @default("{}") /// Settings > AI: provider, models, API keys (server-only, see src/server/ai/settings.ts)
   createdAt    DateTime @default(now())
 
   plans TripPlan[]

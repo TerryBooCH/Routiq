@@ -3,6 +3,7 @@ import { getUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { parseDays, parseExtras } from "@/lib/itinerary";
 import { TripEditor } from "@/components/trip/trip-editor";
+import { aiAvailable } from "@/server/ai";
 
 export const dynamic = "force-dynamic";
 const TABS = ["itinerary", "transport", "todo", "lists"] as const;
@@ -24,7 +25,7 @@ export default async function TripPage({ params, searchParams }: { params: Promi
   return (
     <TripEditor
       key={p.id}
-      fareLookup={!!process.env.GEMINI_API_KEY}
+      fareLookup={aiAvailable(user.ai)}
       shareToken={p.shareToken}
       id={p.id}
       initialTab={(TABS as readonly string[]).includes(tab ?? "") ? (tab as (typeof TABS)[number]) : "itinerary"}
