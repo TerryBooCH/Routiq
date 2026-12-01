@@ -72,4 +72,34 @@ describe("entry prices, efficiently", () => {
     expect(!r.results[0].found && r.results[0].note).toMatch(/Price search failed: .*invalid/);
     expect(store.size).toBe(0);
   });
+
+  const billing429 = () => new Response(JSON.stringify({ error: { code: 429, message: "You exceeded your current quota, please check your plan and billing details." } }), { status: 429 });
+
+  it("tries the other models when the chosen one is out of quota on every key", async () => {
+    const models: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const m = url.match(/models\/([^:]+):/)![1]; models.push(m);
+      return m === "gemini-3.8-flash" ? geminiOk('[{"n":1,"found":true,"amount":700,"currency":"JPY"}]') : billing429();
+    }));
+    const r = await lookupEntries({ keys: { gemini: ["key-a-1111", "key-b-2222"] } }, [{ place: "Osaka Castle", city: "Osaka" }], "JPY");
+    expect(r.results[0]).toMatchObject({ found: true, amount: 700 });
+    expect(r.results[0].found && r.results[0].estimate).toBeFalsy();
+    expect(models.slice(0, 3)).toEqual(["gemini-3.6-flash", "gemini-3.6-flash", "gemini-3.8-flash"]);
+  });
+
+  it("falls back to AI estimates when web search is refused on every key and model", async () => {
+    const asked: { search: boolean; text: string }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      const b = JSON.parse(String(init?.body));
+      asked.push({ search: !!b.tools, text: b.contents[0].parts[0].text });
+      return b.tools ? billing429() : geminiOk('[{"n":1,"found":true,"amount":25,"currency":"SGD","note":"adult","source":"https://made-up.example"}]');
+    }));
+    const r = await lookupEntries({ keys: { gemini: ["key-a-1111"] } }, [{ place: "Gardens by the Bay domes", city: "Singapore" }], "SGD");
+    expect(r.results[0]).toMatchObject({ found: true, amount: 25, estimate: true, sources: [] });
+    expect(r.results[0].found && r.results[0].note).toMatch(/^Estimate, not checked online/);
+    const plain = asked.filter((a) => !a.search);
+    expect(plain).toHaveLength(1);
+    expect(plain[0].text).toMatch(/^Without browsing/);
+  });
 });
+

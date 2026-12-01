@@ -3,7 +3,7 @@
  *
  * A "slot" is model|key, because quota is counted per model. The pool remembers, per server process:
  *   out of daily quota               rests until the daily reset (midnight Pacific)
- *   rate limited (per-minute limit)  the wait the provider reports, or 20 seconds
+ *   rate limited (per-minute limit)  the wait the provider reports, or 60 seconds
  *   invalid / unauthorised key       30 minutes
  *   model retired / unknown (404)    that model is skipped for 6 hours
  * Server busy (503 / 529 / 5xx / timeout) is not a key problem, so it pauses the model (5s, 10s, ... 60s),
@@ -18,9 +18,10 @@ import { log } from "@/lib/log";
 export type Kind = "fatal" | "invalid" | "quota" | "rate" | "busy" | "model";
 export type Classified = { kind: Kind; waitS?: number | null; reason: string };
 
-const REST_S: Record<Exclude<Kind, "fatal" | "busy">, number> = { invalid: 30 * 60, quota: 60 * 60, rate: 20, model: 6 * 3600 };
+const REST_S: Record<Exclude<Kind, "fatal" | "busy">, number> = { invalid: 30 * 60, quota: 60 * 60, rate: 60, model: 6 * 3600 };
 const BUSY_MAX_S = 60;
-const WAIT_BUDGET_MS = 25_000;
+/** how long a call may wait for a resting key; longer rests fail at once (so another model can be tried) */
+const WAIT_BUDGET_MS = 15_000;
 
 export const SEP = "|";
 export const slot = (model: string, key: string) => `${model}${SEP}${key}`;

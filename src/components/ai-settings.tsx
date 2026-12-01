@@ -128,7 +128,7 @@ export function AiSettingsSection({ flash }: { flash: (m: string) => void }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-sm font-medium">Check keys</div>
-            <div className="mt-0.5 text-xs text-muted">Sends a tiny request on {modelName(tab, v.models[tab])} with every {tab === "gemini" ? "Gemini" : "Claude"} key and says which work.{resting.length > 0 && ` ${resting.length} resting right now.`}</div>
+            <div className="mt-0.5 text-xs text-muted">Sends a tiny request (and one with web search) on {modelName(tab, v.models[tab])} with every {tab === "gemini" ? "Gemini" : "Claude"} key and says which work.{resting.length > 0 && ` ${resting.length} resting right now.`}</div>
           </div>
           <button onClick={() => void runCheck()} disabled={checking || (!keys.length && !v.serverKeys[tab] && !v.priorityKeys[tab])} className={btnPrimary}>
             {checking ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}{checking ? "Checking…" : "Check keys"}
@@ -139,7 +139,11 @@ export function AiSettingsSection({ flash }: { flash: (m: string) => void }) {
             {check.results.map((r, i) => (
               <li key={i} className="flex items-start gap-2">
                 {r.ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-good" /> : <CircleAlert className="mt-0.5 size-4 shrink-0 text-bad" />}
-                <span><span className="font-mono">{r.key}</span>{r.priority && <span className="text-muted"> (priority)</span>}: {r.ok ? <span className="text-good">works ({(r.ms / 1000).toFixed(1)}s)</span> : <span className="text-muted">{r.reason}</span>}</span>
+                <span><span className="font-mono">{r.key}</span>{r.priority && <span className="text-muted"> (priority)</span>}: {r.ok
+                  ? r.web === false
+                    ? <><span className="text-good">works</span><span className="text-warn">, but not with web search</span> <span className="text-muted">({r.webReason}). Price lookups will fall back to AI estimates.</span></>
+                    : <span className="text-good">works, web search too ({(r.ms / 1000).toFixed(1)}s)</span>
+                  : <span className="text-muted">{r.reason}</span>}</span>
               </li>
             ))}
             {!check.results.length && <li className="text-muted">No keys to check.</li>}

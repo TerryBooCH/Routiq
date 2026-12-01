@@ -35,7 +35,7 @@ describe("key rotation", () => {
     const seen: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
       const k = keyOf(init); seen.push(k);
-      if (k === "key-aaaa1111") return json(429, { error: { code: 429, message: "Quota exceeded", details: [{ "@type": "type.googleapis.com/google.rpc.QuotaFailure", violations: [{ quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier", quotaMetric: "generate_content_free_tier_requests", quotaValue: "20", quotaDimensions: { model: "gemini-3.6-flash" } }] }] } });
+      if (k === "key-aaaa1111" && JSON.parse(String(init?.body)).tools) return json(429, { error: { code: 429, message: "Quota exceeded", details: [{ "@type": "type.googleapis.com/google.rpc.QuotaFailure", violations: [{ quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier", quotaMetric: "generate_content_free_tier_requests", quotaValue: "20", quotaDimensions: { model: "gemini-3.6-flash" } }] }] } });
       return geminiOk('{"found":true,"amount":12}');
     }));
     const r = await ask({ keys: { gemini: ["key-aaaa1111", "key-bbbb2222"] } }, "price?", { search: true });
@@ -44,8 +44,12 @@ describe("key rotation", () => {
     expect(seen).toEqual(["key-aaaa1111", "key-bbbb2222"]);
     // the out-of-quota key now rests, so the next call goes straight to the working one
     seen.length = 0;
-    await ask({ keys: { gemini: ["key-aaaa1111", "key-bbbb2222"] } }, "price?");
+    await ask({ keys: { gemini: ["key-aaaa1111", "key-bbbb2222"] } }, "price?", { search: true });
     expect(seen).toEqual(["key-bbbb2222"]);
+    // web search has its own quota: a plain call may still use the resting key
+    seen.length = 0;
+    await ask({ keys: { gemini: ["key-aaaa1111"] } }, "hi");
+    expect(seen).toEqual(["key-aaaa1111"]);
   });
 
   it("tries the priority key first while it's on", async () => {

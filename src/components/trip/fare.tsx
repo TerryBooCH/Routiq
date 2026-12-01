@@ -6,7 +6,7 @@ import { fareSearchUrl, type FareQuery } from "@/lib/fare";
 import { useTrip } from "./context";
 
 export type FareResult =
-  | { found: true; amount: number; currency: string; note: string; sources: { title: string; url: string }[] }
+  | { found: true; amount: number; currency: string; note: string; sources: { title: string; url: string }[]; estimate?: boolean }
   | { found: false; note: string; searchUrl: string };
 
 /** Ask the server to look up one adult fare / adult entry price. */
@@ -54,7 +54,7 @@ export function FareButton({ query, date, onFound, label = "Find adult fare", cl
       const r = await lookupFare({ ...query, date, currency: cur });
       if (r.found) {
         onFound(r.amount, r.sources[0]?.url ?? "");
-        setMsg({ text: r.note ? `Adult: ${r.note}` : "Adult price found", url: r.sources[0]?.url, link: "source" });
+        setMsg({ text: r.estimate ? r.note : r.note ? `Adult: ${r.note}` : "Adult price found", url: r.sources[0]?.url, link: r.sources[0]?.url ? "source" : undefined });
       } else setMsg({ text: r.note === "no-key" ? "Add an AI key in Settings to look prices up" : r.note || "Couldn't find it", url: r.searchUrl, link: "search Google" });
     } catch (e) {
       setMsg({ text: e instanceof Error ? e.message : "Lookup failed", url: fareSearchUrl(query), link: "search Google" });

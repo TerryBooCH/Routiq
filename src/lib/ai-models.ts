@@ -45,4 +45,4 @@ export type AiSettingsView = {
   serverKeys: Record<AiProvider, number>;
 };
 
-export type KeyCheck = { key: string; priority?: boolean; ok: boolean; kind: string; reason: string; ms: number };
+export type KeyCheck = { key: string; priority?: boolean; ok: boolean; kind: string; reason: string; ms: number; /** also works with web search (price lookups need it) */ web?: boolean; webReason?: string };

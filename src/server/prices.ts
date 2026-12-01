@@ -7,16 +7,18 @@ import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { log } from "@/lib/log";
 import { fareQuery, type FareQuery } from "@/lib/fare";
-import { AiUnavailable, AllKeysFailed, ask } from "@/server/ai";
+import { AiUnavailable, AllKeysFailed, ask, isQuotaFailure } from "@/server/ai";
 
 export type Source = { title: string; url: string };
-export type Found = { found: true; amount: number; currency: string; note: string; sources: Source[]; cached?: boolean };
+/** estimate: web search wasn't available (quota / billing), so this is the AI's own knowledge, not checked online */
+export type Found = { found: true; amount: number; currency: string; note: string; sources: Source[]; cached?: boolean; estimate?: boolean };
 export type NotFound = { found: false; note: string; searchUrl: string; cached?: boolean };
 export type PriceResult = Found | NotFound;
 export type Lookup = FareQuery & { date?: string; currency?: string };
 
 const FOUND_DAYS = 30;
 const MISSING_DAYS = 3;
+const ESTIMATE_DAYS = 7;
 /** most places sent in one AI request */
 export const BATCH = 8;
 
@@ -37,7 +39,8 @@ async function cached(keys: string[]): Promise<Map<string, PriceResult>> {
     const now = Date.now();
     for (const r of rows) {
       const age = (now - r.updatedAt.getTime()) / 86_400_000;
-      if (age <= (r.found ? FOUND_DAYS : MISSING_DAYS)) out.set(r.key, { ...(r.data as unknown as PriceResult), cached: true });
+      const est = !!(r.data as { estimate?: boolean } | null)?.estimate;
+      if (age <= (est ? ESTIMATE_DAYS : r.found ? FOUND_DAYS : MISSING_DAYS)) out.set(r.key, { ...(r.data as unknown as PriceResult), cached: true });
     }
   } catch (e) { log("warn", "price cache read failed", { err: String(e) }); }
   return out;
@@ -102,6 +105,27 @@ function parseArray(text: string): BatchRow[] {
   return (text.match(/\{[^{}]*\}/g) ?? []).flatMap((b) => { try { return [JSON.parse(b)]; } catch { return []; } });
 }
 
+const OFFLINE = (prompt: string) => prompt
+  .replace(/^Search the web and find/, "Without browsing, from what you know, give")
+  + "\nYou cannot browse right now: only answer found true if you are fairly confident of the usual adult price; otherwise found false.";
+
+/**
+ * Web search first, on any model with quota left. If every key is out of quota / not allowed web search
+ * (free-tier Gemini keys often can't use it), ask without web search and mark the answer as an estimate.
+ */
+async function askPrice(ai: unknown, prompt: string): Promise<{ text: string; sources: Source[]; estimate: boolean }> {
+  try {
+    const a = await ask(ai, prompt, { search: true, otherModels: true, label: "price lookup" });
+    return { ...a, estimate: false };
+  } catch (e) {
+    if (!isQuotaFailure(e)) throw e;
+    log("warn", "price lookup: web search unavailable on every key, using AI estimates", { err: failure(e).slice(0, 200) });
+    const a = await ask(ai, OFFLINE(prompt), { search: false, otherModels: true, label: "price estimate" });
+    return { text: a.text, sources: [], estimate: true };
+  }
+}
+const ESTIMATE_NOTE = "Estimate, not checked online";
+
 function failure(e: unknown): string {
   if (e instanceof AllKeysFailed) return e.reasons.at(-1) ?? e.message;
   return e instanceof Error ? e.message : String(e);
@@ -116,7 +140,7 @@ export async function lookupOne(ai: unknown, q: Lookup): Promise<PriceResult> {
   if (hit) return hit;
   const searchUrl = searchUrlOf(q);
   let a;
-  try { a = await ask(ai, singlePrompt(q), { search: true, label: "price lookup" }); }
+  try { a = await askPrice(ai, singlePrompt(q)); }
   catch (e) {
     if (e instanceof AiUnavailable) return { found: false, note: "no-key", searchUrl };
     log("warn", "price lookup failed", { err: failure(e) });
@@ -124,7 +148,7 @@ export async function lookupOne(ai: unknown, q: Lookup): Promise<PriceResult> {
   }
   const p = parseObject(a.text);
   const r: PriceResult = p && p.found && p.amount >= 0 && Number.isFinite(p.amount)
-    ? { found: true, amount: Math.round(p.amount * 100) / 100, currency: p.currency, note: p.note.slice(0, 160), sources: a.sources.slice(0, 4) }
+    ? { found: true, amount: Math.round(p.amount * 100) / 100, currency: p.currency, note: (a.estimate ? `${ESTIMATE_NOTE}: ${p.note}` : p.note).slice(0, 160), sources: a.sources.slice(0, 4), ...(a.estimate ? { estimate: true } : {}) }
     : { found: false, note: p?.note || "Couldn't find a reliable adult price.", searchUrl };
   await remember([[key, r]]);
   return r;
@@ -159,10 +183,12 @@ export async function lookupEntries(ai: unknown, places: { place: string; city: 
     let rows: BatchRow[] = [];
     let sources: Source[] = [];
     let err = "";
+    let estimate = false;
     try {
-      const a = await ask(ai, batchPrompt(idx.map((i) => qs[i].place!), city, currency), { search: true, label: "price lookup" });
+      const a = await askPrice(ai, batchPrompt(idx.map((i) => qs[i].place!), city, currency));
       rows = parseArray(a.text);
       sources = a.sources;
+      estimate = a.estimate;
     } catch (e) {
       if (e instanceof AiUnavailable) { idx.forEach((i) => (results[i] = { found: false, note: "no-key", searchUrl: searchUrlOf(qs[i]) })); continue; }
       err = failure(e);
@@ -173,9 +199,10 @@ export async function lookupEntries(ai: unknown, places: { place: string; city: 
       const amount = num(row?.amount);
       if (err) { results[i] = { found: false, note: `Price search failed: ${err}`.slice(0, 200), searchUrl: searchUrlOf(qs[i]) }; return; }
       const found = !!row && row.found !== false && row.found !== "false" && Number.isFinite(amount) && amount >= 0;
-      const src = typeof row?.source === "string" && /^https?:\/\//.test(row.source) ? [{ title: "", url: row.source }] : sources.slice(0, 1);
+      const src = estimate ? [] : typeof row?.source === "string" && /^https?:\/\//.test(row.source) ? [{ title: "", url: row.source }] : sources.slice(0, 1);
+      const note = String(row?.note ?? "");
       const r: PriceResult = found
-        ? { found: true, amount: Math.round(amount * 100) / 100, currency: String(row!.currency ?? ""), note: String(row!.note ?? "").slice(0, 160), sources: src }
+        ? { found: true, amount: Math.round(amount * 100) / 100, currency: String(row!.currency ?? ""), note: (estimate ? `${ESTIMATE_NOTE}${note ? `: ${note}` : ""}` : note).slice(0, 160), sources: src, ...(estimate ? { estimate: true } : {}) }
         : { found: false, note: String(row?.note ?? "") || "Couldn't find a reliable adult price.", searchUrl: searchUrlOf(qs[i]) };
       results[i] = r;
       fresh.push([keys[i], r]);

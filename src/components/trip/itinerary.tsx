@@ -25,7 +25,7 @@ import { FlightsSection } from "./flights";
 export function ItineraryTab() {
   const { trip, setDays, focus, goToDay, fareLookup, cur } = useTrip();
   const { days, startDate } = trip;
-  const [finding, setFinding] = useState<{ done: number; of: number; found: number; why?: string } | null>(null);
+  const [finding, setFinding] = useState<{ done: number; of: number; found: number; estimates?: number; why?: string } | null>(null);
 
   // Places without an entry price, once each (the same place on two days is looked up once).
   // Skipped: rows already priced, things that aren't places to enter, and places already tried this visit.
@@ -54,7 +54,7 @@ export function ItineraryTab() {
     const byCity = new Map<string, typeof todo>();
     for (const t of todo) byCity.set(t.city.toLowerCase(), [...(byCity.get(t.city.toLowerCase()) ?? []), t]);
     const batches = [...byCity.values()].flatMap((g) => Array.from({ length: Math.ceil(g.length / 8) }, (_, i) => g.slice(i * 8, i * 8 + 8)));
-    let found = 0, done = 0, why = "", stop = false;
+    let found = 0, done = 0, estimates = 0, why = "", stop = false;
     setFinding({ done: 0, of: todo.length, found: 0 });
 
     const run = async (batch: typeof todo) => {
@@ -65,7 +65,7 @@ export function ItineraryTab() {
         batch.forEach((b, i) => {
           const x = r.results[i];
           if (x && !/search failed|no-key/i.test(x.found ? "" : x.note)) tried.current.add(b.key); // failures can be retried
-          if (x?.found) { found++; for (const id of b.ids) prices.set(id, { cost: x.amount, costSource: x.sources[0]?.url ?? "" }); }
+          if (x?.found) { found++; if (x.estimate) estimates++; for (const id of b.ids) prices.set(id, { cost: x.amount, costSource: x.sources[0]?.url ?? "" }); }
           else if (x?.note && x.note !== "no-key") why = x.note;
         });
         if (prices.size) setDays((ds) => ds.map((d) => ({ ...d, entries: d.entries.map((e) => e.kind === "activity" ? { ...e, items: e.items.map((it) => (prices.has(it.id) ? { ...it, ...prices.get(it.id)! } : it)) } : e) })));
@@ -77,8 +77,8 @@ export function ItineraryTab() {
     };
     const queue = batches.slice();
     await Promise.all([0, 1].map(async () => { while (queue.length && !stop) await run(queue.shift()!); }));
-    setFinding({ done: todo.length, of: todo.length, found, why: found < todo.length && why ? why : undefined });
-    setTimeout(() => setFinding(null), 8000);
+    setFinding({ done: todo.length, of: todo.length, found, estimates, why: found < todo.length && why ? why : undefined });
+    setTimeout(() => setFinding(null), estimates ? 15000 : 8000);
   };
 
   const addDay = (after = days.length - 1) => setDays((ds) => {
@@ -116,7 +116,12 @@ export function ItineraryTab() {
             {finding && finding.done < finding.of ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
             {finding ? (finding.done < finding.of ? `Finding prices… ${finding.done} of ${finding.of} done` : `Added ${finding.found} of ${finding.of} prices`) : `Find entry prices (${unpriced.length} place${unpriced.length === 1 ? "" : "s"})`}
           </button>
-          {finding?.why && finding.done >= finding.of && <span className="ml-2 self-center text-xs text-muted">{finding.found ? "Some weren't found" : finding.why}</span>}
+          {finding && finding.done >= finding.of && (finding.estimates || finding.why) && (
+            <span className="ml-2 max-w-md self-center text-xs text-muted">
+              {finding.estimates ? `${finding.estimates} ${finding.estimates === 1 ? "is an AI estimate" : "are AI estimates"} (web search isn't available on your keys right now; check them in Settings > AI). ` : ""}
+              {finding.why && (finding.found ? "Some weren't found." : finding.why)}
+            </span>
+          )}
         </div>
       )}
 
