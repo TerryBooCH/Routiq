@@ -1,10 +1,10 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   ArrowDown, ArrowUp, BedDouble, ChevronDown, CircleHelp, CopyPlus, Map as MapIcon, MapPin, MoreHorizontal, Navigation, Plus, SortAsc,
   StickyNote, Trash2, TriangleAlert, X, Clock, Hourglass, PlaneTakeoff, Loader2, Search,
 } from "lucide-react";
-import { cn } from "@/lib/client/api";
+import { api, cn } from "@/lib/client/api";
 import {
   type Activity, type Day, type Entry, type Gap, type Item, type Travel, type TravelMode,
   MODE_LABEL, TRAVEL_MODES, analyseDay, baseCity, dayDate, fmtDay, isLastDay, fmtDuration, fmtTime, lastPlace, mapsDayRoute, mapsDirections, mapsSearch,
@@ -14,7 +14,10 @@ import { AutoText, AutoWidth, DurationField, IconBtn, MoneyField, TimeField, cel
 import { Menu } from "./trip-editor";
 import { ModeIcon } from "@/components/mode-icon";
 import { move, useTrip } from "./context";
-import { FareButton, lookupFare } from "./fare";
+import { FareButton, type FareResult } from "./fare";
+
+/** Rows that aren't places you pay to enter: never looked up. */
+const NOT_A_PLACE = /^(breakfast|brunch|lunch|dinner|supper|snacks?|coffee|meal|eat|food|rest|nap|sleep|free time|free|shopping|shop|pack(ing)?|shower|check[- ]?(in|out)|hotel|airport|walk(ing)?|wander|explore|travel|commute|drive|flight|train|bus|taxi)\b.{0,25}$/i;
 import { FlightsSection } from "./flights";
 
 /* ================================================================== */
@@ -24,25 +27,57 @@ export function ItineraryTab() {
   const { days, startDate } = trip;
   const [finding, setFinding] = useState<{ done: number; of: number; found: number; why?: string } | null>(null);
 
-  // places without an entry price
-  const unpriced = days.flatMap((d) => d.entries.flatMap((e) => e.kind === "activity" ? e.items.filter((it) => it.text.trim() && it.cost == null).map((it) => ({ it, city: baseCity(d.city) })) : []));
+  // Places without an entry price, once each (the same place on two days is looked up once).
+  // Skipped: rows already priced, things that aren't places to enter, and places already tried this visit.
+  const tried = useRef(new Set<string>());
+  const unpriced = useMemo(() => {
+    const groups = new Map<string, { place: string; city: string; ids: string[] }>();
+    for (const d of days) for (const e of d.entries) {
+      if (e.kind !== "activity") continue;
+      for (const it of e.items) {
+        const place = it.text.trim();
+        if (!place || it.cost != null || NOT_A_PLACE.test(place)) continue;
+        const city = baseCity(d.city);
+        const k = `${place.toLowerCase()}|${city.toLowerCase()}`;
+        if (tried.current.has(k)) continue;
+        const g = groups.get(k) ?? { place, city, ids: [] };
+        g.ids.push(it.id); groups.set(k, g);
+      }
+    }
+    return [...groups.entries()].map(([key, g]) => ({ key, ...g }));
+  }, [days, finding]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const findPrices = async () => {
     const todo = unpriced.slice();
-    let found = 0; let why = "";
+    if (!todo.length) return;
+    // same-city places go together, up to 8 per request; two requests run at once
+    const byCity = new Map<string, typeof todo>();
+    for (const t of todo) byCity.set(t.city.toLowerCase(), [...(byCity.get(t.city.toLowerCase()) ?? []), t]);
+    const batches = [...byCity.values()].flatMap((g) => Array.from({ length: Math.ceil(g.length / 8) }, (_, i) => g.slice(i * 8, i * 8 + 8)));
+    let found = 0, done = 0, why = "", stop = false;
     setFinding({ done: 0, of: todo.length, found: 0 });
-    for (const [k, { it, city }] of todo.entries()) {
+
+    const run = async (batch: typeof todo) => {
+      if (stop) return;
       try {
-        const r = await lookupFare({ kind: "entry", place: it.text, city, currency: cur });
-        if (r.found) {
-          found++;
-          setDays((ds) => ds.map((d) => ({ ...d, entries: d.entries.map((e) => e.kind === "activity" ? { ...e, items: e.items.map((x) => (x.id === it.id ? { ...x, cost: r.amount, costSource: r.sources[0]?.url ?? "" } : x)) } : e) })));
-        } else if (r.note && r.note !== "no-key") why = r.note;
+        const r = await api<{ results: FareResult[] }>("/api/lookup/prices", { method: "POST", body: { places: batch.map((b) => ({ place: b.place, city: b.city })), currency: cur } });
+        const prices = new Map<string, { cost: number; costSource: string }>();
+        batch.forEach((b, i) => {
+          const x = r.results[i];
+          if (x && !/search failed|no-key/i.test(x.found ? "" : x.note)) tried.current.add(b.key); // failures can be retried
+          if (x?.found) { found++; for (const id of b.ids) prices.set(id, { cost: x.amount, costSource: x.sources[0]?.url ?? "" }); }
+          else if (x?.note && x.note !== "no-key") why = x.note;
+        });
+        if (prices.size) setDays((ds) => ds.map((d) => ({ ...d, entries: d.entries.map((e) => e.kind === "activity" ? { ...e, items: e.items.map((it) => (prices.has(it.id) ? { ...it, ...prices.get(it.id)! } : it)) } : e) })));
       } catch (e) { why = e instanceof Error ? e.message : "Lookup failed"; }
-      setFinding({ done: k + 1, of: todo.length, found });
+      done += batch.length;
       // the search itself is down or the daily limit is hit: stop instead of failing every place
-      if (!found && /search failed|limit/i.test(why)) { setFinding({ done: todo.length, of: todo.length, found, why }); break; }
-    }
-    setFinding((f) => f && { ...f, why: f.why ?? (found < todo.length && why ? why : undefined) });
+      if (!found && /search failed|limit/i.test(why)) stop = true;
+      setFinding({ done: stop ? todo.length : done, of: todo.length, found });
+    };
+    const queue = batches.slice();
+    await Promise.all([0, 1].map(async () => { while (queue.length && !stop) await run(queue.shift()!); }));
+    setFinding({ done: todo.length, of: todo.length, found, why: found < todo.length && why ? why : undefined });
     setTimeout(() => setFinding(null), 8000);
   };
 
@@ -79,7 +114,7 @@ export function ItineraryTab() {
           <button onClick={() => void findPrices()} disabled={!!finding} title="Search online for the adult entry price of every place that has no price yet"
             className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-surface px-3 text-sm font-bold text-accent ring-1 ring-line hover:ring-accent disabled:opacity-70">
             {finding && finding.done < finding.of ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
-            {finding ? (finding.done < finding.of ? `Finding prices ${finding.done + 1} of ${finding.of}…` : `Added ${finding.found} of ${finding.of} prices`) : `Find entry prices (${unpriced.length} place${unpriced.length === 1 ? "" : "s"})`}
+            {finding ? (finding.done < finding.of ? `Finding prices… ${finding.done} of ${finding.of} done` : `Added ${finding.found} of ${finding.of} prices`) : `Find entry prices (${unpriced.length} place${unpriced.length === 1 ? "" : "s"})`}
           </button>
           {finding?.why && finding.done >= finding.of && <span className="ml-2 self-center text-xs text-muted">{finding.found ? "Some weren't found" : finding.why}</span>}
         </div>

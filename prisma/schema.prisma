@@ -48,3 +48,12 @@ model RateLimit {
   count   Int
   resetAt DateTime
 }
+
+/// Remembered price lookups, shared by all users: key = kind|place-or-route|city|currency (lower case).
+/// Found prices are reused for 30 days, "not found" for 3 days, so the same place is never searched twice.
+model PriceCache {
+  key       String   @id
+  found     Boolean
+  data      Json
+  updatedAt DateTime @updatedAt
+}
