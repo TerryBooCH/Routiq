@@ -9,17 +9,18 @@ import { Button, Dialog } from "./ui";
 import { api, cn } from "@/lib/client/api";
 import { AddPlaceDialog } from "./place/add-place";
 
+// Trips are the heart of the app; everything else supports planning them.
 const NAV = [
-  { href: "/", label: "Explore", icon: Compass },
-  { href: "/places", label: "My Places", icon: MapPin },
   { href: "/trips", label: "My Trips", icon: Luggage },
+  { href: "/places", label: "My Places", icon: MapPin },
+  { href: "/", label: "Explore", icon: Compass },
   { href: "/map", label: "My Map", icon: Globe2 },
   { href: "/journal", label: "Travel Journal", icon: BookOpen },
   { href: "/assistant", label: "AI Assistant", icon: Sparkles },
   { href: "/stats", label: "Statistics", icon: BarChart3 },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
-const MOBILE_PRIMARY = ["/", "/places", "/trips", "/map", "/assistant"];
+const MOBILE_PRIMARY = ["/trips", "/places", "/"];
 const active = (path: string, href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(href + "/"));
 
 export function Shell({ user, children }: { user: { name: string; email: string }; children: React.ReactNode }) {
@@ -73,7 +74,7 @@ export function Shell({ user, children }: { user: { name: string; email: string 
 
       <div className="flex min-w-0 flex-1 flex-col pb-20 md:pb-0">
         <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-line bg-bg/85 px-4 backdrop-blur md:h-16 md:px-8">
-          <Link href="/" className="flex items-center gap-2 font-display text-xl md:hidden"><Compass className="size-5 text-accent" />Routiq</Link>
+          <Link href="/trips" className="flex items-center gap-2 font-display text-xl md:hidden"><Compass className="size-5 text-accent" />Routiq</Link>
           <div className="ml-auto flex items-center gap-1.5">
             <Button variant="primary" size="sm" onClick={() => setAddOpen(true)} aria-label="Add place"><Plus className="size-4" /><span className="hidden sm:inline">Add place</span></Button>
             <Button variant="ghost" size="icon" onClick={() => setPalette(true)} aria-label="Search" className="md:hidden"><Search className="size-[18px]" /></Button>

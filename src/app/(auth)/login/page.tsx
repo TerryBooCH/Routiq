@@ -16,7 +16,7 @@ export default function LoginPage() {
     try {
       await api(`/api/auth/${mode}`, { body: { email: f.get("email"), password: f.get("password"), ...(mode === "register" ? { name: f.get("name") } : {}) } });
       navigator.serviceWorker?.controller?.postMessage("clear-user-data");
-      router.replace("/"); router.refresh();
+      router.replace("/trips"); router.refresh();
     } catch (err) { setError(err); setBusy(false); }
   }
   return (

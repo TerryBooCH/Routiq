@@ -11,7 +11,7 @@
     "test": "vitest run",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
-    "test:unit": "vitest run tests/unit.test.ts tests/ai.test.ts",
+    "test:unit": "vitest run tests/unit.test.ts tests/ai.test.ts tests/gemini.test.ts",
     "test:api": "vitest run tests/api.test.ts",
     "test:e2e": "playwright test --trace off",
     "lint": "tsc --noEmit"

@@ -81,15 +81,20 @@ test("9-14. trip, itinerary stops, drag/keyboard reorder, conflicts, routes", as
   await d.locator("input[type=date]").first().fill("2026-12-21"); await d.locator("input[type=date]").nth(1).fill("2026-12-23");
   await d.getByRole("button", { name: "Create trip" }).click();
   await page.waitForURL(/\/trips\/.+/);
-  await expect(page.getByRole("tab", { name: /Day 1/ })).toBeVisible(); await expect(page.getByRole("tab", { name: /Day 3/ })).toBeVisible(); // one day per date
+  await expect(page.getByTestId("day-row")).toHaveCount(3); // one table row per date
   for (const n of ["Senso-ji", "Meiji Jingu"]) {
-    await page.getByTestId("add-stop").click();
+    await page.getByTestId("add-stop").first().click();
     await page.getByRole("dialog").getByLabel("Search saved places").fill(n);
     await page.getByTestId("pick-place").filter({ hasText: n }).first().click();
     await expect(page.getByTestId("stop").filter({ hasText: n })).toBeVisible();
   }
-  await page.getByRole("button", { name: "Meal break" }).click();
+  // city + hotel for the night live in the left column
+  await page.getByLabel("City for day 1").fill("Tokyo"); await page.getByLabel("Hotel for day 1").fill("Hotel Gracery"); await page.getByLabel("Hotel for day 1").press("Enter");
+  await page.getByRole("button", { name: "More day actions" }).first().click(); await page.getByRole("button", { name: "Add meal break" }).click();
   await expect(page.getByTestId("stop")).toHaveCount(3);
+  // a free-text line can be typed straight into the day
+  await page.getByTestId("add-line").first().fill("Check in at hotel"); await page.getByTestId("add-line").first().press("Enter");
+  await expect(page.getByTestId("stop")).toHaveCount(4);
   // routes between stops (travel leg with a real value, labelled as estimate without Google)
   await expect(page.getByTestId("leg").first()).toContainText(/min/);
   await expect(page.getByTestId("leg").first()).toContainText(/estimate|Google Routes/);
@@ -100,11 +105,12 @@ test("9-14. trip, itinerary stops, drag/keyboard reorder, conflicts, routes", as
   await expect(page.getByTestId("stop").first()).not.toContainText(first || "zzz-none", { timeout: 15_000 });
   // pin overlapping times -> conflict detected
   const times = page.getByLabel(/Arrival time for/);
-  await times.nth(0).fill("10:00"); await times.nth(1).fill("10:15");
-  await expect(page.getByTestId("issues")).toContainText(/critical/i, { timeout: 15_000 });
-  await expect(page.getByTestId("issues")).toContainText(/Overlap|starts at|Only/i);
+  await times.nth(0).fill("10:00"); await times.nth(0).press("Enter"); await times.nth(1).fill("10:15"); await times.nth(1).press("Enter");
+  await expect(page.getByTestId("issues").first()).toContainText(/conflict/i, { timeout: 15_000 });
+  await page.getByTestId("issues").first().getByRole("button").first().click();
+  await expect(page.getByTestId("issues").first()).toContainText(/Overlap|starts at|Only/i);
   // optimise is a proposal, not an automatic change
-  await page.getByTestId("optimise").click();
+  await page.getByRole("button", { name: "More day actions" }).first().click(); await page.getByTestId("optimise").first().click();
   await expect(page.getByRole("dialog")).toContainText("Nothing has changed yet");
   await page.getByRole("button", { name: "Discard" }).click();
 });

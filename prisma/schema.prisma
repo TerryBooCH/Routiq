@@ -330,6 +330,8 @@ model TripDay {
   date    DateTime @db.Date
   dayNo   Int
   notes   String?
+  city    String? // where I am this day (left column of the trip table)
+  hotel   String? // where I sleep tonight
   trip    Trip   @relation(fields: [tripId], references: [id], onDelete: Cascade)
   stops   ItineraryStop[]
 

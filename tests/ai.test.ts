@@ -171,9 +171,30 @@ describe("provider adapters (HTTP shape; fetch stubbed — not a live API test)"
     expect(out.text).toBe("hello"); expect(out.toolCalls[0].args).toEqual({ limit: 2 });
   });
   it("Gemini", async () => {
-    const { out, call } = await run("gemini", "GEMINI_API_KEY", { candidates: [{ content: { parts: [{ functionCall: { name: "get_saved_places", args: { limit: 1 } } }] } }] });
-    expect(call[0]).toContain("generativelanguage.googleapis.com/v1beta/models/m1:generateContent"); expect(JSON.parse(call[1].body as string).tools[0].functionDeclarations[0].name).toBe("get_saved_places");
-    expect(out.toolCalls[0].name).toBe("get_saved_places");
+    const { out, call } = await run("gemini", "GEMINI_API_KEY", { candidates: [{ content: { parts: [{ text: "thinking…", thought: true }, { text: "hi" }, { functionCall: { name: "get_saved_places", args: { limit: 1 } }, thoughtSignature: "sig1" }] } }] });
+    expect(call[0]).toContain("generativelanguage.googleapis.com/v1beta/models/m1:generateContent");
+    const b = JSON.parse(call[1].body as string);
+    expect(b.tools[0].functionDeclarations[0].name).toBe("get_saved_places"); expect(b.tools[0].functionDeclarations[0].parametersJsonSchema.type).toBe("object");
+    expect(out.text).toBe("hi"); expect(out.toolCalls[0].name).toBe("get_saved_places"); expect(out.toolCalls[0].meta).toBe("sig1");
+  });
+  it("Gemini: merges parallel tool results into one turn and echoes thought signatures", async () => {
+    const env = { ...process.env }; process.env.AI_PROVIDER = "gemini"; process.env.GEMINI_API_KEY = "k"; process.env.AI_MODEL = "m1";
+    const f = vi.fn(async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "done" }] } }] }), { status: 200 })); vi.stubGlobal("fetch", f);
+    try {
+      await getProvider().chat({ system: "s", messages: [{ role: "user", content: "go" }, { role: "assistant", content: "", toolCalls: [{ id: "a", name: "t1", args: {}, meta: "S" }, { id: "b", name: "t2", args: {} }] }, { role: "tool", toolCallId: "a", name: "t1", content: "1" }, { role: "tool", toolCallId: "b", name: "t2", content: "2" }] });
+      const c = JSON.parse((f.mock.calls[0] as any)[1].body).contents;
+      expect(c.map((x: any) => x.role)).toEqual(["user", "model", "user"]);
+      expect(c[1].parts[0].thoughtSignature).toBe("S"); expect(c[2].parts).toHaveLength(2);
+    } finally { vi.unstubAllGlobals(); process.env = env; }
+  });
+  it("Gemini: a safety block is reported, and a bad key is an auth error", async () => {
+    const env = { ...process.env }; process.env.AI_PROVIDER = "gemini"; process.env.GEMINI_API_KEY = "k";
+    try {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ promptFeedback: { blockReason: "SAFETY" } }), { status: 200 })));
+      await expect(getProvider().chat(req)).rejects.toThrow(/blocked: SAFETY/);
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: { status: "INVALID_ARGUMENT", message: "API key not valid. Please pass a valid API key." } }), { status: 400 })));
+      await expect(getProvider().chat(req)).rejects.toMatchObject({ code: "auth" });
+    } finally { vi.unstubAllGlobals(); process.env = env; }
   });
   it("Ollama (local)", async () => {
     const { out, call } = await run("ollama", "OLLAMA_BASE_URL", { message: { content: "local", tool_calls: [{ function: { name: "get_saved_places", arguments: { limit: 4 } } }] } });

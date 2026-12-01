@@ -1,6 +1,6 @@
 // Provider-independent LLM abstraction. Each adapter maps a neutral request to a vendor's HTTP API.
 export type ToolSpec = { name: string; description: string; parameters: Record<string, unknown> };
-export type ToolCall = { id: string; name: string; args: Record<string, unknown> };
+export type ToolCall = { id: string; name: string; args: Record<string, unknown>; /** Opaque provider data that must be echoed back (e.g. Gemini thoughtSignature). */ meta?: unknown };
 export type ChatMsg =
   | { role: "user"; content: string }
   | { role: "assistant"; content: string; toolCalls?: ToolCall[] }
@@ -11,7 +11,7 @@ export interface LlmProvider { id: string; model: string; chat(req: LlmRequest):
 
 export class AiError extends Error { constructor(public code: "not_configured" | "upstream" | "rate_limit" | "auth", msg: string) { super(msg); } }
 
-const DEFAULT_MODEL: Record<string, string> = { openai: "gpt-4o-mini", anthropic: "claude-sonnet-5-5", gemini: "gemini-2.0-flash", ollama: "llama3.1" };
+const DEFAULT_MODEL: Record<string, string> = { openai: "gpt-4o-mini", anthropic: "claude-sonnet-5-5", gemini: "gemini-2.5-flash", ollama: "llama3.1" };
 
 export function activeProvider(): string | null {
   const p = (process.env.AI_PROVIDER || "").toLowerCase();
@@ -32,6 +32,7 @@ async function post(url: string, headers: Record<string, string>, body: unknown)
     try {
       const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(120_000) });
       if (r.status === 401 || r.status === 403) throw new AiError("auth", `AI provider rejected the API key (${r.status}).`);
+      if (r.status === 400) { const t = await r.text(); if (/API key not valid|API_KEY_INVALID|API key expired/i.test(t)) throw new AiError("auth", "AI provider rejected the API key (400)."); throw new AiError("upstream", `AI provider error 400: ${t.slice(0, 300)}`); }
       if (r.status === 429) { if (i < 2) { await new Promise((x) => setTimeout(x, 1500 * (i + 1))); continue; } throw new AiError("rate_limit", "AI provider rate limit reached."); }
       if (!r.ok) throw new AiError("upstream", `AI provider error ${r.status}: ${(await r.text()).slice(0, 300)}`);
       return await r.json();
@@ -88,22 +89,37 @@ function anthropic(model: string): LlmProvider {
 }
 
 function gemini(model: string): LlmProvider {
-  const strip = (s: any): any => Array.isArray(s) ? s.map(strip) : s && typeof s === "object" ? Object.fromEntries(Object.entries(s).filter(([k]) => k !== "additionalProperties").map(([k, v]) => [k, strip(v)])) : s;
   return {
     id: "gemini", model,
     async chat(req) {
       const contents: any[] = [];
+      const push = (role: "user" | "model", parts: any[]) => {
+        if (!parts.length) return; // Gemini rejects turns with no parts
+        const last = contents[contents.length - 1];
+        // Consecutive same-role turns are merged: parallel functionResponses MUST share one user turn.
+        if (last && last.role === role) last.parts.push(...parts); else contents.push({ role, parts });
+      };
       for (const m of req.messages) {
-        if (m.role === "user") contents.push({ role: "user", parts: [{ text: m.content }] });
-        else if (m.role === "assistant") contents.push({ role: "model", parts: [...(m.content ? [{ text: m.content }] : []), ...(m.toolCalls ?? []).map((t) => ({ functionCall: { name: t.name, args: t.args } }))] });
-        else contents.push({ role: "user", parts: [{ functionResponse: { name: m.name, response: { result: m.content } } }] });
+        if (m.role === "user") push("user", [{ text: m.content }]);
+        else if (m.role === "assistant") push("model", [...(m.content ? [{ text: m.content }] : []), ...(m.toolCalls ?? []).map((t) => ({ functionCall: { name: t.name, args: t.args }, ...(typeof t.meta === "string" ? { thoughtSignature: t.meta } : {}) }))]);
+        else push("user", [{ functionResponse: { name: m.name, response: { result: m.content } } }]);
       }
+      const hasTools = !!req.tools?.length;
       const j = await post(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { "x-goog-api-key": process.env.GEMINI_API_KEY! }, {
-        systemInstruction: { parts: [{ text: req.system }] }, contents, generationConfig: { maxOutputTokens: req.maxTokens ?? 2000, ...(req.json ? { responseMimeType: "application/json" } : {}) },
-        ...(req.tools?.length ? { tools: [{ functionDeclarations: req.tools.map((t) => ({ name: t.name, description: t.description, parameters: strip(t.parameters) })) }] } : {}),
+        systemInstruction: { parts: [{ text: req.system }] }, contents,
+        // JSON mode and function calling cannot be combined in one request.
+        generationConfig: { maxOutputTokens: req.maxTokens ?? 2000, ...(req.json && !hasTools ? { responseMimeType: "application/json" } : {}) },
+        // parametersJsonSchema accepts standard JSON Schema (zod output uses default/anyOf/exclusiveMinimum, which `parameters` rejects).
+        ...(hasTools ? { tools: [{ functionDeclarations: req.tools!.map((t) => ({ name: t.name, description: t.description, parametersJsonSchema: t.parameters })) }] } : {}),
       });
-      const parts: any[] = j.candidates?.[0]?.content?.parts ?? [];
-      return { text: parts.filter((p) => p.text).map((p) => p.text).join(""), toolCalls: parts.filter((p) => p.functionCall).map((p, i) => ({ id: `g${Date.now()}_${i}`, name: p.functionCall.name, args: p.functionCall.args ?? {} })) };
+      const cand = j.candidates?.[0];
+      if (!cand) throw new AiError("upstream", `Gemini returned no answer${j.promptFeedback?.blockReason ? ` (blocked: ${j.promptFeedback.blockReason})` : ""}.`);
+      const parts: any[] = cand.content?.parts ?? [];
+      const toolCalls = parts.filter((p) => p.functionCall).map((p, i) => ({ id: `g${Date.now()}_${i}`, name: p.functionCall.name, args: p.functionCall.args ?? {}, ...(p.thoughtSignature ? { meta: p.thoughtSignature } : {}) }));
+      // "thought" parts are the model's reasoning summary, not the answer.
+      const text = parts.filter((p) => typeof p.text === "string" && !p.thought).map((p) => p.text).join("");
+      if (!text && !toolCalls.length && cand.finishReason && cand.finishReason !== "STOP") throw new AiError("upstream", `Gemini stopped without an answer (${cand.finishReason}).`);
+      return { text, toolCalls };
     },
   };
 }

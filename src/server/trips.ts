@@ -145,7 +145,7 @@ export async function buildDayView(userId: string, tripId: string, dayId: string
   const byId = new Map(day.stops.map((s) => [s.id, s]));
   const expenses = await db.travelExpense.findMany({ where: { tripId, stopId: { in: day.stops.map((s) => s.id) } }, select: { stopId: true, amountHome: true } });
   return {
-    id: day.id, date, dayNo: day.dayNo, notes: day.notes, summary: summarise(sched), ctx,
+    id: day.id, date, dayNo: day.dayNo, notes: day.notes, city: day.city, hotel: day.hotel, summary: summarise(sched), ctx,
     issues, counts: { critical: issues.filter((i) => !i.overridden && i.severity === "critical").length, warning: issues.filter((i) => !i.overridden && i.severity === "warning").length, suggestion: issues.filter((i) => !i.overridden && i.severity === "suggestion").length },
     stops: sched.map((s) => {
       const r = byId.get(s.id)!;

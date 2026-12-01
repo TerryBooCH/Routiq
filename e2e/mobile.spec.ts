@@ -6,7 +6,7 @@ test("20. mobile layout: bottom nav, no overflow, key screens usable", async ({ 
   await expect(page.getByRole("navigation", { name: "Primary mobile" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Primary", exact: true })).toBeHidden();
   await expectNoHorizontalScroll(page);
-  for (const [label, url] of [["Places", "/places"], ["Trips", "/trips"], ["Map", "/map"], ["Assistant", "/assistant"], ["Explore", "/"]] as const) {
+  for (const [label, url] of [["Places", "/places"], ["Trips", "/trips"], ["Explore", "/"]] as const) {
     await page.getByRole("navigation", { name: "Primary mobile" }).getByRole("link", { name: label }).click();
     await page.waitForURL(url); await page.waitForTimeout(400); await expectNoHorizontalScroll(page);
   }
@@ -19,6 +19,6 @@ test("20. mobile layout: bottom nav, no overflow, key screens usable", async ({ 
   // trip builder usable on a phone
   await page.goto("/trips"); await page.waitForLoadState("networkidle"); await page.getByRole("button", { name: "New trip" }).first().click();
   const d = page.getByRole("dialog"); await d.getByLabel("Trip name").fill("Phone Trip"); await d.locator("input[type=date]").first().fill("2026-12-01"); await d.getByRole("button", { name: "Create trip" }).click();
-  await page.waitForURL(/\/trips\/.+/); await page.getByTestId("add-stop").click(); await page.getByRole("dialog").getByLabel("Search saved places").fill("Mobile");
+  await page.waitForURL(/\/trips\/.+/); await page.getByTestId("add-stop").first().click(); await page.getByRole("dialog").getByLabel("Search saved places").fill("Mobile");
   await page.getByTestId("pick-place").first().click(); await expect(page.getByTestId("stop")).toHaveCount(1); await expectNoHorizontalScroll(page);
 });
