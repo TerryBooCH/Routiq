@@ -30,24 +30,29 @@ h1 { font-weight: 700; letter-spacing: -0.035em; }
 button, a, [role="tab"], [role="button"] { -webkit-tap-highlight-color: transparent; }
 ::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
-.no-scrollbar::-webkit-scrollbar { display: none; } .no-scrollbar { scrollbar-width: none; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-@keyframes shimmer { 100% { transform: translateX(100%); } }
-@keyframes slidein { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 .page-enter { animation: rise .28s cubic-bezier(.2,.7,.2,1) both; }
-.skeleton { position: relative; overflow: hidden; background: var(--surface-2); border-radius: 10px; }
-.skeleton::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--surface) 70%, transparent), transparent); animation: shimmer 1.4s infinite; }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .001ms !important; transition-duration: .001ms !important; } }
 .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
 dialog::backdrop { background: rgb(8 14 20 / .55); backdrop-filter: blur(2px); }
 dialog[open] { animation: rise .2s ease-out both; }
 
-/* ---- Leaflet / OpenStreetMap map ---- */
-.routiq-map { z-index: 0; font-family: var(--font-sans); }
-.routiq-pin { display: grid; place-items: center; border-radius: 9999px; background: var(--pin, #e8590c); color: #fff; border: 3px solid #fff; box-shadow: 0 2px 8px rgb(0 0 0 / .35); font-size: 12px; font-weight: 700; transition: transform .15s; }
-.routiq-pin.is-selected { transform: scale(1.1); outline: 3px solid color-mix(in srgb, var(--pin) 40%, transparent); }
-.routiq-pin.is-origin { background: #0f172a; }
-.routiq-pin:empty, .routiq-pin span:empty { display: block; }
-[data-theme="dark"] .routiq-map .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.9) contrast(.9); }
-[data-theme="dark"] .leaflet-container { background: #0a0f16; }
-.leaflet-control-attribution { font-size: 10px !important; }
+
+/* ---- Itinerary table ---- (in a layer so Tailwind width utilities can override) */
+@layer components {
+.cell-input { width: 100%; background: transparent; border-radius: 6px; padding: 2px 6px; margin: 0 -6px; border: 1px solid transparent; }
+.cell-input:hover { background: var(--surface-2); }
+.cell-input:focus { outline: none; background: var(--surface); border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.cell-input::placeholder { color: color-mix(in srgb, var(--muted) 70%, transparent); }
+textarea.cell-input { resize: none; field-sizing: content; min-height: 1.6em; }
+}
+
+@media print {
+  .no-print { display: none !important; }
+  :root, :root[data-theme="dark"] { --bg: #fff; --surface: #fff; --surface-2: #fff; --ink: #000; --muted: #444; --line: #999; color-scheme: light; }
+  body { font-size: 10.5pt; }
+  .print-table { box-shadow: none !important; border-radius: 0 !important; }
+  .print-row { break-inside: avoid; }
+  .cell-input { border: 0 !important; padding: 0; margin: 0; }
+  .cell-input::placeholder { color: transparent !important; }
+}

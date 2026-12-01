@@ -8,6 +8,4 @@ export const env = {
     return s;
   },
   get registrationDisabled() { return process.env.REGISTRATION_DISABLED === "true"; },
-  get aiServiceUrl() { return process.env.AI_SERVICE_URL || ""; },
-  get aiServiceToken() { return process.env.AI_SERVICE_TOKEN || ""; },
 };

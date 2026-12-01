@@ -18,8 +18,8 @@ ENV NEXT_TELEMETRY_DISABLED=1
 RUN DATABASE_URL=postgresql://build:build@localhost:5432/build npx prisma generate && npx next build
 
 FROM base AS runner
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 UPLOAD_DIR=/data/uploads
-RUN useradd --system --uid 1001 --create-home routiq && mkdir -p /data/uploads && chown -R routiq /data
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
+RUN useradd --system --uid 1001 --create-home routiq
 COPY --from=build --chown=routiq /app/.next/standalone ./
 COPY --from=build --chown=routiq /app/.next/static ./.next/static
 COPY --from=build --chown=routiq /app/public ./public
@@ -31,7 +31,6 @@ COPY --from=build --chown=routiq /app/node_modules/@prisma ./node_modules/@prism
 COPY --chown=routiq deploy/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 USER routiq
-VOLUME ["/data"]
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=5 CMD node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 ENTRYPOINT ["/entrypoint.sh"]

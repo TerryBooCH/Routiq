@@ -18,11 +18,7 @@ type Handler<P> = (c: Ctx<P>) => Promise<unknown> | unknown;
 export function route<P = Record<string, string>>(handler: Handler<P>, opts: { limit?: number } = {}) {
   return async (req: NextRequest, ctx: { params: Promise<P> }) => {
     try {
-      if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) {
-        const origin = req.headers.get("origin");
-        const host = req.headers.get("x-forwarded-host") || req.headers.get("host");
-        if (origin && host && new URL(origin).host !== host) throw new HttpError(403, "Cross-origin request blocked");
-      }
+      if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) assertSameOrigin(req);
       const user = await getUser();
       if (!user) throw new HttpError(401, "Not authenticated");
       const ok = await rateLimit(opts.limit ? `api:${user.id}:${req.nextUrl.pathname}` : `api:${user.id}`, opts.limit ?? 600, 60);
@@ -34,6 +30,16 @@ export function route<P = Record<string, string>>(handler: Handler<P>, opts: { l
       return errorResponse(e, req);
     }
   };
+}
+
+/** CSRF guard for mutating requests: the browser's Origin must match the host we were reached on. */
+export function assertSameOrigin(req: NextRequest) {
+  const origin = req.headers.get("origin");
+  const host = req.headers.get("x-forwarded-host") || req.headers.get("host");
+  if (!origin || !host) return;
+  let originHost: string | null = null;
+  try { originHost = new URL(origin).host; } catch { /* "null" or malformed origin */ }
+  if (originHost !== host) throw new HttpError(403, "Cross-origin request blocked");
 }
 
 export function errorResponse(e: unknown, req?: NextRequest) {

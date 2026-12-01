@@ -8,6 +8,4 @@ uploads
 backups
 test-results
 playwright-report
-e2e
 tests
-services

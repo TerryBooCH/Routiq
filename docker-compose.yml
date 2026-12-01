@@ -26,21 +26,9 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-routiq}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-routiq}
-      UPLOAD_DIR: /data/uploads
-      AI_SERVICE_URL: http://ai:8000
       NODE_ENV: production
-    volumes:
-      - routiq_uploads:/data/uploads
     networks: [internal, web]
     expose: ["3000"]
-
-  ai:
-    build: ./services/ai
-    restart: unless-stopped
-    environment:
-      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:?set AI_SERVICE_TOKEN in .env}
-    networks: [internal]
-    expose: ["8000"]
 
   caddy:
     image: caddy:2-alpine
