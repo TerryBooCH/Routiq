@@ -166,7 +166,7 @@ export function TripEditor({ id, initial, initialTab }: { id: string; initial: T
         <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
           <input
             value={trip.title} onChange={(e) => setTrip((t) => ({ ...t, title: e.target.value }))} placeholder="Trip name" aria-label="Trip name" maxLength={200}
-            className="cell-input min-w-0 flex-1 basis-72 font-display text-3xl sm:text-[38px]"
+            className="cell-input min-w-0 flex-1 basis-72 font-display text-[28px] sm:text-[32px]"
           />
           <div className="flex items-center gap-4 text-sm">
             <label className="flex items-center gap-2">

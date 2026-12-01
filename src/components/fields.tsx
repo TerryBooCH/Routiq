@@ -102,13 +102,14 @@ export function AutoText({ value, onChange, placeholder, label, className, maxLe
 }
 
 /** Input whose width follows its text. */
-export function AutoWidth({ value, onChange, placeholder, label, className, focusKey, max = 200, list }: {
+export function AutoWidth({ value, onChange, placeholder, label, className, focusKey, max = 200, list, onKeyDown }: {
   value: string; onChange: (v: string) => void; placeholder: string; label: string; className?: string; focusKey?: string; max?: number; list?: string;
+  onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>;
 }) {
-  const n = Math.max(3, Math.min(36, (value || placeholder).length));
+  const n = Math.max(3, Math.min(56, Math.ceil((value || placeholder).length * 1.08) + 1));
   return (
     <input
-      value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={label} maxLength={max} data-focus={focusKey} list={list}
+      value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={label} maxLength={max} data-focus={focusKey} list={list} onKeyDown={onKeyDown}
       style={{ width: `calc(${n}ch + 14px)` }} className={cn(cell, "max-w-full", className)}
     />
   );
