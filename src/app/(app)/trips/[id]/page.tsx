@@ -24,6 +24,8 @@ export default async function TripPage({ params, searchParams }: { params: Promi
   return (
     <TripEditor
       key={p.id}
+      fareLookup={!!process.env.GEMINI_API_KEY}
+      shareToken={p.shareToken}
       id={p.id}
       initialTab={(TABS as readonly string[]).includes(tab ?? "") ? (tab as (typeof TABS)[number]) : "itinerary"}
       initial={{ title: p.title, startDate: p.startDate ? p.startDate.toISOString().slice(0, 10) : null, days: parseDays(p.days), extras: parseExtras(p.extras) }}

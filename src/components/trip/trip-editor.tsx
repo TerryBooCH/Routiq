@@ -3,16 +3,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft, ArrowRight, Check, ClipboardCopy, CloudOff, CopyPlus, Loader2, MapPin, MoreHorizontal, Printer, Trash2, UtensilsCrossed, ListChecks, CalendarDays, TrainFront,
+  ArrowLeft, ArrowRight, Check, ClipboardCopy, CloudOff, CopyPlus, Loader2, MapPin, MoreHorizontal, Printer, Trash2, UtensilsCrossed, ListChecks, CalendarDays, TrainFront, Share2,
 } from "lucide-react";
 import { api, cn } from "@/lib/client/api";
-import { type Day, type Extras, costs, fmtDuration, fmtMoney, fmtRange, stays, toHtmlTable, toPlainText, travelMinutes } from "@/lib/itinerary";
+import { type Day, type Extras, costs, fmtDuration, fmtMoney, fmtRange, needsBooking, stays, toHtmlTable, toPlainText, travelMinutes } from "@/lib/itinerary";
 import { usePrefs } from "@/components/prefs";
 import { TripContext, type TripState } from "./context";
 import { ItineraryTab } from "./itinerary";
 import { TransportTab } from "./transport";
 import { TodoTab } from "./todos";
 import { ListsTab } from "./lists";
+import { ShareDialog } from "./share";
 
 type SaveState = "saved" | "dirty" | "saving" | "error";
 type Tab = "itinerary" | "transport" | "todo" | "lists";
@@ -23,7 +24,8 @@ const TABS: { id: Tab; label: string; icon: typeof CalendarDays }[] = [
   { id: "lists", label: "Food & lists", icon: UtensilsCrossed },
 ];
 
-export function TripEditor({ id, initial, initialTab }: { id: string; initial: TripState; initialTab: Tab }) {
+export function TripEditor({ id, initial, initialTab, fareLookup = false, shareToken = null }: { id: string; initial: TripState; initialTab: Tab; fareLookup?: boolean; shareToken?: string | null }) {
+  const [shareOpen, setShareOpen] = useState(false);
   const router = useRouter();
   const { prefs } = usePrefs();
   const [trip, setTrip] = useState<TripState>(() => ({ ...initial, days: initial.days.length ? initial.days : [{ id: "d0", city: "", hotel: "", notes: "", entries: [] }] }));
@@ -95,9 +97,9 @@ export function TripEditor({ id, initial, initialTab }: { id: string; initial: T
     requestAnimationFrame(() => document.getElementById(`day-${i + 1}`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const ctx = useMemo(() => ({
-    trip, setDays, setExtras, fmt: prefs.timeFormat, cur, showGaps: prefs.showGaps, defaultMode: prefs.defaultMode,
+    trip, setDays, setExtras, fmt: prefs.timeFormat, cur, showGaps: prefs.showGaps, defaultMode: prefs.defaultMode, fareLookup,
     focus: (k: string) => { pendingFocus.current = k; }, goToDay,
-  }), [trip, setDays, setExtras, prefs.timeFormat, prefs.showGaps, prefs.defaultMode, cur, goToDay]);
+  }), [trip, setDays, setExtras, prefs.timeFormat, prefs.showGaps, prefs.defaultMode, fareLookup, cur, goToDay]);
 
   // jump to #day-N from links
   useEffect(() => {
@@ -108,7 +110,8 @@ export function TripEditor({ id, initial, initialTab }: { id: string; initial: T
   /* ---------- derived ---------- */
   const st = stays(trip.days);
   const legs = trip.days.flatMap((d) => d.entries.filter((e) => e.kind === "travel"));
-  const booked = legs.filter((l) => l.kind === "travel" && l.booked).length;
+  const bookable = legs.filter((l) => l.kind === "travel" && needsBooking(l));
+  const booked = bookable.filter((l) => l.kind === "travel" && l.booked).length;
   const travelMin = legs.reduce((n, l) => n + (l.kind === "travel" ? travelMinutes(l) ?? 0 : 0), 0);
   const c = costs(trip.days);
   const openTodos = trip.extras.todos.filter((t) => !t.done && t.text.trim()).length;
@@ -145,11 +148,15 @@ export function TripEditor({ id, initial, initialTab }: { id: string; initial: T
   return (
     <TripContext.Provider value={ctx}>
       <div className="page-enter mx-auto max-w-[1200px] px-3 pb-24 pt-4 sm:px-6 sm:pt-6">
+        <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} tripId={id} initialToken={shareToken} />
         {/* header */}
         <div className="no-print mb-3 flex flex-wrap items-center gap-2">
           <Link href="/trips" className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-sm text-muted hover:bg-surface2 hover:text-ink"><ArrowLeft className="size-4" />My trips</Link>
           <SaveBadge state={save} error={saveError} onRetry={flush} />
           <div className="ml-auto flex items-center gap-2">
+            <button onClick={() => setShareOpen(true)} className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-3.5 text-sm font-semibold hover:bg-surface2" title="Get a link others can open to see this trip">
+              <Share2 className="size-4" /><span className="hidden sm:inline">Share</span>
+            </button>
             <button onClick={copyForDocs} className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-3.5 text-sm font-semibold hover:bg-surface2" title="Copy as a table you can paste into Google Docs">
               <ClipboardCopy className="size-4" /><span className="hidden sm:inline">Copy for Google Docs</span><span className="sm:hidden">Copy</span>
             </button>
@@ -203,7 +210,7 @@ export function TripEditor({ id, initial, initialTab }: { id: string; initial: T
         <div className="no-print sticky top-14 z-20 -mx-3 mt-4 border-b border-line bg-bg/90 px-3 backdrop-blur sm:-mx-6 sm:px-6 md:top-0">
           <div role="tablist" aria-label="Trip sections" className="flex gap-1 overflow-x-auto">
             {TABS.map((t) => {
-              const badge = t.id === "transport" ? (legs.length ? `${booked}/${legs.length}` : "") : t.id === "todo" ? (openTodos ? String(openTodos) : "") : t.id === "lists" ? (trip.extras.lists.length ? String(trip.extras.lists.length) : "") : "";
+              const badge = t.id === "transport" ? (bookable.length ? `${booked}/${bookable.length}` : "") : t.id === "todo" ? (openTodos ? String(openTodos) : "") : t.id === "lists" ? (trip.extras.lists.length ? String(trip.extras.lists.length) : "") : "";
               return (
                 <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
                   className={cn("relative inline-flex h-12 shrink-0 items-center gap-2 px-3.5 text-[15px] font-semibold transition", tab === t.id ? "text-ink" : "text-muted hover:text-ink")}>

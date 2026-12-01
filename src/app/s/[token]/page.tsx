@@ -1,0 +1,130 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { BedDouble, Clock, MapPin, PlaneTakeoff } from "lucide-react";
+import { db } from "@/lib/db";
+import { parsePrefs } from "@/lib/prefs";
+import {
+  type Day, type TimeFormat, MODE_LABEL, baseCity, costs, dayDate, fmtDay, fmtDuration, fmtMoney, fmtRange, fmtTime, isLastDay,
+  mapsDirections, mapsSearch, parseDays, parseExtras, stays, travelArrive, travelMinutes,
+} from "@/lib/itinerary";
+import { ModeIcon } from "@/components/mode-icon";
+
+export const dynamic = "force-dynamic";
+
+async function load(token: string) {
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return null;
+  return db.tripPlan.findUnique({ where: { shareToken: token }, include: { user: { select: { name: true, prefs: true } } } });
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
+  const p = await load((await params).token);
+  return { title: p ? p.title : "Trip not found", robots: { index: false, follow: false } };
+}
+
+/** Read-only page for a trip shared with a link. No login needed; private bits (to-dos, lists, booking links) are left out. */
+export default async function SharedTrip({ params }: { params: Promise<{ token: string }> }) {
+  const p = await load((await params).token);
+  if (!p) notFound();
+  const days = parseDays(p.days);
+  const extras = parseExtras(p.extras);
+  const prefs = parsePrefs(p.user.prefs);
+  const cur = extras.currency || prefs.currency;
+  const f = prefs.timeFormat;
+  const start = p.startDate ? p.startDate.toISOString().slice(0, 10) : null;
+  const st = stays(days);
+  const c = costs(days);
+  const moving = days.reduce((n, d) => n + d.entries.reduce((m, e) => m + (e.kind === "travel" ? travelMinutes(e) ?? 0 : 0), 0), 0);
+
+  return (
+    <main className="mx-auto max-w-[1100px] px-3 pb-20 pt-6 sm:px-6">
+      <p className="text-sm font-bold text-accent">Routiq · shared trip{p.user.name ? ` from ${p.user.name}` : ""}</p>
+      <h1 className="mt-1 font-display text-3xl sm:text-[38px]">{p.title}</h1>
+      <p className="mt-1 text-[15px] text-muted">
+        {fmtRange(start, days.length) || "No dates yet"} · {days.length} day{days.length === 1 ? "" : "s"}
+        {moving > 0 && <> · {fmtDuration(moving)} on the move</>}
+        {c.total > 0 && <> · about {fmtMoney(c.total, cur)} per adult</>}
+      </p>
+      {st.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {st.map((s, k) => (
+            <span key={k} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-sm font-semibold">
+              <MapPin className="size-3.5 text-sage" />{s.city || "?"}<span className="font-normal text-muted">{s.nights} night{s.nights > 1 ? "s" : ""}</span>
+            </span>
+          ))}
+        </div>
+      )}
+
+      <div className="mt-5 overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
+        <div className="hidden border-b border-line bg-surface2/70 text-sm font-bold text-muted md:grid md:grid-cols-[minmax(210px,26%)_1fr]">
+          <div className="border-r border-line px-4 py-3">The day &amp; where we sleep</div>
+          <div className="px-4 py-3">The plan</div>
+        </div>
+        {days.map((d, i) => <DayView key={d.id} d={d} i={i} days={days} start={start} f={f} cur={cur} />)}
+      </div>
+      <p className="mt-4 text-center text-xs text-muted">Prices are for one adult. This page updates when the trip changes.</p>
+    </main>
+  );
+}
+
+function DayView({ d, i, days, start, f, cur }: { d: Day; i: number; days: Day[]; start: string | null; f: TimeFormat; cur: string }) {
+  const date = dayDate(start, i);
+  const near = baseCity(d.city);
+  return (
+    <section className="grid border-b border-line last:border-b-0 md:grid-cols-[minmax(210px,26%)_1fr]">
+      <div className="space-y-1.5 border-line bg-surface2/35 px-4 py-4 md:border-r">
+        <div className="text-sm font-bold text-accent">Day {i + 1}</div>
+        {date && <div className="font-display text-xl leading-tight">{fmtDay(date, { weekday: "short", day: "numeric", month: "short" })}</div>}
+        {d.city && <div className="text-lg font-semibold">{d.city}</div>}
+        {d.hotel
+          ? <div className="flex items-start gap-1.5 text-sm"><BedDouble className="mt-0.5 size-4 shrink-0 text-muted" />{d.hotel}</div>
+          : isLastDay(days, i) ? <div className="flex items-center gap-1.5 text-sm text-muted"><PlaneTakeoff className="size-4" />Last day, heading home</div> : null}
+        {d.notes && <p className="whitespace-pre-line text-xs italic text-muted">{d.notes}</p>}
+      </div>
+      <div className="min-w-0 px-4 py-3">
+        {d.entries.length === 0 && <p className="text-sm text-muted">Nothing planned yet.</p>}
+        <ol className="space-y-2">
+          {d.entries.map((e) => e.kind === "activity" ? (
+            <li key={e.id} className="grid grid-cols-[4.5rem_1fr] gap-2">
+              <div className="text-sm font-semibold tabular-nums">{fmtTime(e.time, f)}{e.endTime && <span className="block text-xs font-normal text-muted">to {fmtTime(e.endTime, f)}</span>}</div>
+              <div className="min-w-0">
+                {e.title && <div className="font-bold">{e.title}</div>}
+                {e.notes && <p className="whitespace-pre-line text-xs text-muted">{e.notes}</p>}
+                {e.items.some((it) => it.text.trim()) && (
+                  <ul className="mt-0.5 space-y-0.5">
+                    {e.items.filter((it) => it.text.trim()).map((it) => (
+                      <li key={it.id} className="flex items-start gap-2 text-[15px]">
+                        <span className={`mt-[9px] size-1.5 shrink-0 rounded-full ${it.optional ? "border border-muted" : "bg-accent/70"}`} aria-hidden />
+                        <span className={it.optional ? "italic text-muted" : ""}>
+                          <a href={mapsSearch(it.text, near)} target="_blank" rel="noreferrer" className="hover:text-accent hover:underline">{it.text}</a>
+                          {it.optional && <span className="text-xs font-semibold"> (if there's time)</span>}
+                          {it.cost != null && <span className="text-[13px] text-muted"> · {fmtMoney(it.cost, cur)}</span>}
+                          {it.note && <span className="block text-xs text-muted">{it.note}</span>}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </li>
+          ) : (
+            <li key={e.id} className="grid grid-cols-[4.5rem_1fr] gap-2 text-sm">
+              <div className="font-semibold tabular-nums text-sage">{fmtTime(e.time, f)}</div>
+              <div className="min-w-0 rounded-r-xl border-l-[3px] border-dotted border-sage/70 bg-sage/[0.07] px-3 py-1.5">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span className="inline-flex items-center gap-1 font-bold text-sage"><ModeIcon mode={e.mode} />{MODE_LABEL[e.mode]}</span>
+                  <span>{[e.from, e.to].filter(Boolean).join(" → ")}</span>
+                  {travelMinutes(e) != null && <span className="inline-flex items-center gap-0.5 text-muted"><Clock className="size-3.5" />{fmtDuration(travelMinutes(e))}</span>}
+                  {travelArrive(e) && <span className="text-muted">arrive {fmtTime(travelArrive(e), f)}</span>}
+                  {e.cost != null && <span className="text-muted">{fmtMoney(e.cost, cur)} adult</span>}
+                </div>
+                {e.service && <div className="text-xs font-semibold text-muted">{e.service}</div>}
+                {e.notes && <p className="whitespace-pre-line text-xs text-muted">{e.notes}</p>}
+                {(() => { const gm = mapsDirections(e.from, e.to, e.mode); return gm && <a href={gm} target="_blank" rel="noreferrer" className="text-xs font-bold text-accent hover:underline">Route on Google Maps</a>; })()}
+              </div>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
+  );
+}

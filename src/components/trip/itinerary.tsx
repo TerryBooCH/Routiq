@@ -2,18 +2,19 @@
 import { useMemo, useState } from "react";
 import {
   ArrowDown, ArrowUp, BedDouble, Check, ChevronDown, CircleHelp, CopyPlus, ExternalLink, Map as MapIcon, MapPin, MoreHorizontal, Navigation, Plus, SortAsc,
-  StickyNote, Trash2, TriangleAlert, X, Clock, Hourglass,
+  StickyNote, Trash2, TriangleAlert, X, Clock, Hourglass, PlaneTakeoff, Ticket,
 } from "lucide-react";
 import { cn } from "@/lib/client/api";
 import {
   type Activity, type Day, type Entry, type Gap, type Item, type Travel, type TravelMode,
-  MODE_LABEL, TRAVEL_MODES, analyseDay, baseCity, dayDate, fmtDay, fmtDuration, fmtTime, lastPlace, mapsDayRoute, mapsDirections, mapsSearch,
+  MODE_LABEL, TRAVEL_MODES, analyseDay, baseCity, dayDate, fmtDay, isLastDay, needsBooking, fmtDuration, fmtTime, lastPlace, mapsDayRoute, mapsDirections, mapsSearch,
   newActivity, newDay, newItem, newTravel, nextStart, sortByTime, travelArrive, travelMinutes, uid,
 } from "@/lib/itinerary";
 import { AutoText, AutoWidth, DurationField, IconBtn, MoneyField, TimeField, cell } from "@/components/fields";
 import { Menu } from "./trip-editor";
 import { ModeIcon } from "@/components/mode-icon";
 import { move, useTrip } from "./context";
+import { FareButton } from "./fare";
 
 /* ================================================================== */
 
@@ -23,9 +24,13 @@ export function ItineraryTab() {
 
   const addDay = (after = days.length - 1) => setDays((ds) => {
     const prev = ds[after];
-    const d = newDay(prev ? baseCity(prev.city) : "", prev?.hotel ?? "");
+    const atEnd = after === ds.length - 1;
+    // a new last day is usually the flight home: no hotel. The day before it keeps sleeping where you were.
+    const d = newDay(prev ? baseCity(prev.city) : "", atEnd ? "" : prev?.hotel ?? "");
     focus(`city-${d.id}`);
-    const a = ds.slice(); a.splice(after + 1, 0, d); return a;
+    const a = ds.slice();
+    if (atEnd && prev && !prev.hotel.trim() && ds[after - 1]?.hotel.trim()) a[after] = { ...prev, hotel: ds[after - 1].hotel };
+    a.splice(after + 1, 0, d); return a;
   });
 
   return (
@@ -72,6 +77,8 @@ function DayRow({ day: d, index: i, onInsertAfter }: { day: Day; index: number; 
   const travel = d.entries.reduce((n, e) => n + (e.kind === "travel" ? travelMinutes(e) ?? 0 : 0), 0);
   const route = mapsDayRoute(d);
   const prevCity = i > 0 ? baseCity(trip.days[i - 1].city) : "";
+  const lastDay = isLastDay(trip.days, i);
+  const [wantBed, setWantBed] = useState(false);
 
   const insertEntry = (at: number, kind: "activity" | "travel") => setDay((day) => {
     const prev = day.entries[at - 1];
@@ -118,10 +125,19 @@ function DayRow({ day: d, index: i, onInsertAfter }: { day: Day; index: number; 
           placeholder={prevCity ? `${prevCity} → …` : "City"} aria-label={`Day ${i + 1} city`} maxLength={200}
           className={cn(cell, "text-lg font-semibold")}
         />
-        <div className="flex items-start gap-1.5">
-          <BedDouble className="mt-[5px] size-4 shrink-0 text-muted" aria-hidden />
-          <AutoText value={d.hotel} onChange={(v) => setDay((x) => ({ ...x, hotel: v }))} placeholder="Where are you sleeping?" label={`Day ${i + 1} hotel`} maxLength={300} className="text-sm" />
-        </div>
+        {lastDay && !d.hotel && !wantBed ? (
+          <div className="flex items-center gap-1.5 text-sm text-muted">
+            <PlaneTakeoff className="size-4 shrink-0" aria-hidden />
+            <span>Last day, no hotel needed</span>
+            <button onClick={() => setWantBed(true)} className="no-print text-xs font-semibold text-accent hover:underline">add one</button>
+          </div>
+        ) : (
+          <div className="flex items-start gap-1.5">
+            <BedDouble className="mt-[5px] size-4 shrink-0 text-muted" aria-hidden />
+            <AutoText value={d.hotel} onChange={(v) => setDay((x) => ({ ...x, hotel: v }))} placeholder="Where are you sleeping?" label={`Day ${i + 1} hotel`} maxLength={300} className="text-sm"
+              autoFocus={wantBed && !d.hotel} onBlur={() => setWantBed(false)} />
+          </div>
+        )}
         <AutoText value={d.notes} onChange={(v) => setDay((x) => ({ ...x, notes: v }))} placeholder="Notes for the day" label={`Day ${i + 1} notes`} maxLength={2000} className={cn("text-xs italic text-muted", !d.notes && "no-print")} />
         {(spots > 0 || travel > 0 || route) && (
           <div className="no-print flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs text-muted">
@@ -278,7 +294,7 @@ function ItemRow({ it, near, onChange, onEnter, onRemove, onBackspaceEmpty }: {
           placeholder="Place to visit" aria-label="Place" className={cn(cell, "min-w-0 flex-1 text-[15px]", it.optional && "italic text-muted")}
         />
         {it.optional && <span className="mt-1 shrink-0 text-xs font-semibold italic text-muted">if there's time</span>}
-        <MoneyField value={it.cost} onChange={(v) => onChange({ cost: v })} currency={cur}
+        <MoneyField value={it.cost} onChange={(v) => onChange({ cost: v, costSource: "" })} currency={cur} label="Adult entry price"
           className={cn("text-[13px] text-muted", it.cost == null && "no-print hidden group-focus-within/item:block sm:block sm:opacity-0 sm:focus:opacity-100 sm:group-hover/item:opacity-100 sm:group-focus-within/item:opacity-100")} />
         {/* phones: actions appear only on the row being edited, so spot names get the full width */}
         <div className="no-print hidden transition group-focus-within/item:flex sm:flex sm:opacity-0 sm:group-focus-within/item:opacity-100 sm:group-hover/item:opacity-100">
@@ -286,6 +302,7 @@ function ItemRow({ it, near, onChange, onEnter, onRemove, onBackspaceEmpty }: {
           {it.text.trim()
             ? <a href={mapsSearch(it.text, near)} target="_blank" rel="noreferrer" aria-label="Open in Google Maps" title="Open in Google Maps" className="grid size-7 place-items-center rounded-md text-muted hover:bg-surface2 hover:text-ink"><MapPin className="size-3.5" /></a>
             : <span className="size-7" />}
+          <FareButton compact query={{ kind: "entry", place: it.text, city: near }} onFound={(amount, source) => onChange({ cost: amount, costSource: source })} label="Find adult entry price" />
           <IconBtn label="Add a detail" onClick={() => setNoteOpen(true)} disabled={!!it.note}><StickyNote className="size-3.5" /></IconBtn>
           <IconBtn label="Remove place" onClick={onRemove} danger><X className="size-3.5" /></IconBtn>
         </div>
@@ -310,6 +327,11 @@ function TravelRow({ e, day, first, last, set, remove, moveBy }: RowProps<Travel
   const mins = travelMinutes(e);
   const gm = mapsDirections(withNear(e.from, day), withNear(e.to, day), e.mode);
   const upd = (p: Partial<Travel>) => set((x) => ({ ...x, ...p }));
+  const needs = needsBooking(e);
+  const { trip } = useTrip();
+  const date = dayDate(trip.startDate, trip.days.findIndex((x) => x.id === day.id))?.toISOString().slice(0, 10) ?? "";
+  const fare = { kind: "ride" as const, from: withNear(e.from, day), to: withNear(e.to, day), mode: MODE_LABEL[e.mode], service: e.service, city: baseCity(day.city) };
+  const setFare = (amount: number, source: string) => upd({ cost: amount, costSource: source });
 
   return (
     <div className="group/entry relative grid grid-cols-[4.25rem_1fr_auto] items-start gap-x-1.5 px-1 py-1 text-sm sm:grid-cols-[5rem_1fr_auto] sm:px-2">
@@ -341,19 +363,26 @@ function TravelRow({ e, day, first, last, set, remove, moveBy }: RowProps<Travel
         </div>
 
         <div className="no-print mt-1 flex flex-wrap items-center gap-1.5">
-          <button onClick={() => upd({ booked: !e.booked })} aria-pressed={e.booked}
-            className={cn("inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-bold transition",
-              e.booked ? "bg-good text-white dark:text-bg" : "bg-surface text-muted ring-1 ring-line hover:text-ink")}>
-            {e.booked ? <><Check className="size-3.5" />Booked</> : "Not booked yet"}
-          </button>
+          <Menu label="Booking" trigger={
+            <span className={cn("inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-bold transition",
+              e.booked ? "bg-good text-white dark:text-bg" : needs ? "bg-warn/12 text-warn ring-1 ring-warn/30" : "bg-surface text-muted ring-1 ring-line hover:text-ink")}>
+              {e.booked ? <><Check className="size-3.5" />Booked</> : needs ? <><Ticket className="size-3.5" />Book ahead</> : "No booking needed"}
+              <ChevronDown className="size-3" />
+            </span>} items={[
+            { label: "Needs booking ahead", icon: Ticket, onClick: () => upd({ booked: false, needsBooking: true }) },
+            { label: "Booked", icon: Check, onClick: () => upd({ booked: true, needsBooking: true }) },
+            { label: "No booking needed (just turn up)", icon: X, onClick: () => upd({ booked: false, needsBooking: false, bookBy: "" }) },
+          ]} />
           {gm && (
             <a href={gm} target="_blank" rel="noreferrer" title="Check the route and travel time on Google Maps"
               className="inline-flex h-7 items-center gap-1 rounded-lg bg-surface px-2 text-xs font-bold text-sage ring-1 ring-line hover:ring-sage">
               <Navigation className="size-3.5" />Check on Google Maps
             </a>
           )}
+          {e.cost == null && e.mode !== "walk" && <FareButton query={fare} date={date} onFound={setFare} />}
           {!open && e.service && <span className="text-xs font-semibold text-muted">{e.service}</span>}
-          {!open && e.cost != null && <span className="text-xs font-semibold text-muted">{cur}{e.cost.toLocaleString()}</span>}
+          {!open && e.cost != null && <span className="text-xs font-semibold text-muted">{cur}{e.cost.toLocaleString()} adult
+            {e.costSource && <a href={e.costSource} target="_blank" rel="noreferrer" className="ml-1 font-semibold text-accent hover:underline">source</a>}</span>}
           {e.link && <a href={e.link} target="_blank" rel="noreferrer" className="inline-flex h-7 items-center gap-1 rounded-lg px-1.5 text-xs font-bold text-accent hover:underline"><ExternalLink className="size-3.5" />Booking page</a>}
           <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="inline-flex h-7 items-center gap-0.5 rounded-lg px-1.5 text-xs font-semibold text-muted hover:bg-surface hover:text-ink">
             {open ? "Hide details" : "Ticket details"}<ChevronDown className={cn("size-3 transition", open && "rotate-180")} />
@@ -363,10 +392,14 @@ function TravelRow({ e, day, first, last, set, remove, moveBy }: RowProps<Travel
         {open && (
           <div className="mt-2 grid gap-x-3 gap-y-1.5 rounded-xl bg-surface p-2.5 ring-1 ring-line sm:grid-cols-2">
             <Field label="Bus / train"><input value={e.service} onChange={(ev) => upd({ service: ev.target.value })} placeholder="e.g. Willer bus WX716, JR Hida 3" maxLength={200} aria-label="Service" className={cell} /></Field>
-            <Field label="Cost"><MoneyField value={e.cost} onChange={(v) => upd({ cost: v })} currency={cur} className="w-28 text-left" /></Field>
+            <Field label="Adult fare"><span className="flex flex-wrap items-center gap-1.5">
+              <MoneyField value={e.cost} onChange={(v) => upd({ cost: v, costSource: "" })} currency={cur} label="Adult fare" className="w-28 text-left" />
+              {e.costSource && <a href={e.costSource} target="_blank" rel="noreferrer" className="text-xs font-semibold text-accent hover:underline">source</a>}
+              {e.cost != null && <FareButton query={fare} date={date} onFound={setFare} label="Look again" />}
+            </span></Field>
             <Field label="Booking link"><input value={e.link} onChange={(ev) => upd({ link: ev.target.value.trim() })} placeholder="https://…" maxLength={2000} aria-label="Booking link" inputMode="url"
               className={cn(cell, e.link && !/^https?:\/\//i.test(e.link) && "!border-bad")} /></Field>
-            <Field label="Book before"><input type="date" value={e.bookBy} onChange={(ev) => upd({ bookBy: ev.target.value })} aria-label="Book by" className={cn(cell, "w-auto")} /></Field>
+            {needs && !e.booked && <Field label="Book before"><input type="date" value={e.bookBy} onChange={(ev) => upd({ bookBy: ev.target.value })} aria-label="Book by" className={cn(cell, "w-auto")} /></Field>}
             <div className="sm:col-span-2"><Field label="Notes"><AutoText value={e.notes} onChange={(v) => upd({ notes: v })} placeholder="Platform, timetable, transfer tips…" label="Travel notes" maxLength={2000} /></Field></div>
           </div>
         )}

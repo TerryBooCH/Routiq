@@ -32,7 +32,7 @@ export function CalendarTile({ date, className, size = "md" }: { date: string | 
 export function TripCard({ t, today, onDelete, onDuplicate }: { t: TripLite; today: string | null; onDelete?: () => void; onDuplicate?: () => void }) {
   const ph = tripPhase(t, today);
   const facts = [
-    t.legs > 0 ? `${t.legsBooked} of ${t.legs} rides booked` : "",
+    t.legs > 0 ? `${t.legsBooked} of ${t.legs} tickets booked` : "",
     t.travelMinutes > 0 ? `${fmtDuration(t.travelMinutes)} on the move` : "",
     t.cost > 0 ? `${fmtMoney(t.cost, t.currency)} planned` : "",
   ].filter(Boolean);

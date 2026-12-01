@@ -12,6 +12,8 @@ export type TripCtx = {
   cur: string;
   showGaps: boolean;
   defaultMode: TravelMode;
+  /** server can look adult fares up online (GEMINI_API_KEY set) */
+  fareLookup: boolean;
   /** focus the element with data-focus=key after the next render */
   focus: (key: string) => void;
   goToDay: (index: number) => void;

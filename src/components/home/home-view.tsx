@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, BedDouble, CalendarClock, CircleAlert, ClipboardPaste, MapPin, Plus, Ticket } from "lucide-react";
 import { cn } from "@/lib/client/api";
 import {
-  type Day, type Extras, dayDate, daysBetween, fmtDay, fmtDuration, fmtMoney, fmtRange, fmtTime, stays, todayLocal, travelArrive, toMin,
+  type Day, type Extras, dayDate, daysBetween, fmtDay, fmtDuration, fmtMoney, fmtRange, fmtTime, needsBooking, stays, todayLocal, travelArrive, toMin,
 } from "@/lib/itinerary";
 import { usePrefs } from "@/components/prefs";
 import { ModeIcon } from "@/components/mode-icon";
@@ -149,7 +149,7 @@ function Featured({ t, today }: { t: Trip; today: string | null }) {
 
       <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-line pt-5 sm:grid-cols-4">
         <Stat label="Places to see" value={String(t.spots)} />
-        <Stat label="Rides booked" value={t.legs ? `${t.legsBooked} of ${t.legs}` : "None yet"} tone={t.legs > 0 && t.legsBooked < t.legs ? "warn" : undefined} />
+        <Stat label="Tickets booked" value={t.legs ? `${t.legsBooked} of ${t.legs}` : "Nothing to book"} tone={t.legs > 0 && t.legsBooked < t.legs ? "warn" : undefined} />
         <Stat label="Time on the move" value={t.travelMinutes ? fmtDuration(t.travelMinutes) : "Not set"} />
         <Stat label="Planned spend" value={t.cost ? fmtMoney(t.cost, cur) : "Not set"} />
       </dl>
@@ -185,7 +185,7 @@ function buildAttention(trips: Trip[], today: string | null): Attention[] {
         tone: n != null && n < 0 ? "bad" : n != null && n <= 7 ? "warn" : "muted", icon: <CalendarClock className="size-4" />, sort: n ?? 9999 });
     }
     t.days.forEach((d, i) => d.entries.forEach((e) => {
-      if (e.kind !== "travel" || e.booked || (!e.bookBy && e.mode !== "flight" && e.mode !== "bus" && e.mode !== "shinkansen")) return;
+      if (e.kind !== "travel" || e.booked || !needsBooking(e)) return;
       const n = e.bookBy ? due(e.bookBy) : null;
       const date = fmtDay(dayDate(t.startDate, i));
       out.push({ key: `${t.id}-${e.id}`, title: `Book ${[e.from, e.to].filter(Boolean).join(" → ") || "a ride"}`,

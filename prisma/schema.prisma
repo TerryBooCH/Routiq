@@ -33,6 +33,7 @@ model TripPlan {
   startDate DateTime? @db.Date
   days      Json      @default("[]")
   extras    Json      @default("{}") /// to-dos, lists (e.g. food to try), currency
+  shareToken String?  @unique /// set = anyone with /s/<token> can view (read-only)
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 

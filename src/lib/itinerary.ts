@@ -33,6 +33,7 @@ export const itemSchema = z.object({
   id,
   text: text(300),
   cost: money,
+  costSource: link,                     // where the adult entry price was found
   optional: z.boolean().default(false), // "maybe / if got time"
   note: text(1000),
 });
@@ -58,7 +59,10 @@ export const travelSchema = z.object({
   cost: money,
   link,
   booked: z.boolean().default(false),
+  /** null = decide from the mode (public transport needs no ticket booked ahead). */
+  needsBooking: z.boolean().nullable().catch(null).default(null),
   bookBy: date.default(""),
+  costSource: link,             // where the adult fare was found
   notes: text(2000),
 });
 export const entrySchema = z.discriminatedUnion("kind", [activitySchema, travelSchema]);
@@ -123,10 +127,10 @@ export const uid = () =>
     : Math.random().toString(36).slice(2, 14);
 
 export const newDay = (city = "", hotel = ""): Day => ({ id: uid(), city, hotel, notes: "", entries: [] });
-export const newItem = (t = ""): Item => ({ id: uid(), text: t, cost: null, optional: false, note: "" });
+export const newItem = (t = ""): Item => ({ id: uid(), text: t, cost: null, costSource: "", optional: false, note: "" });
 export const newActivity = (t = "", title = ""): Activity => ({ id: uid(), kind: "activity", time: t, endTime: "", title, items: [], notes: "" });
 export const newTravel = (t = "", from = "", mode: TravelMode = "train"): Travel => ({
-  id: uid(), kind: "travel", time: t, arrive: "", from, to: "", mode, minutes: null, service: "", cost: null, link: "", booked: false, bookBy: "", notes: "",
+  id: uid(), kind: "travel", time: t, arrive: "", from, to: "", mode, minutes: null, service: "", cost: null, link: "", booked: false, needsBooking: null, bookBy: "", costSource: "", notes: "",
 });
 
 /* ---------- time ---------- */
@@ -280,6 +284,18 @@ export function baseCity(city: string): string {
   const parts = c.split(/\s*(?:->|→|=>|–>)\s*/).map((s) => s.trim()).filter(Boolean);
   return parts[parts.length - 1] ?? c;
 }
+/** Modes you normally just turn up for (tap a card / buy at the machine). */
+export const WALK_UP_MODES: readonly TravelMode[] = ["walk", "train", "subway", "car", "taxi", "cablecar", "other"];
+/** Does this ride need a ticket booked ahead? Explicit choice wins, then mode. */
+export function needsBooking(t: Pick<Travel, "booked" | "needsBooking" | "mode" | "bookBy">): boolean {
+  if (t.booked) return true;
+  if (t.needsBooking != null) return t.needsBooking;
+  if (t.bookBy) return true;
+  return !WALK_UP_MODES.includes(t.mode);
+}
+/** The last day of a multi-day trip is usually the flight home: no bed needed. */
+export const isLastDay = (days: Day[], i: number) => days.length > 1 && i === days.length - 1;
+
 export type Stay = { city: string; hotel: string; from: number; nights: number };
 /** Consecutive days with the same base city + hotel collapse into one stay. */
 export function stays(days: Day[]): Stay[] {
@@ -287,6 +303,7 @@ export function stays(days: Day[]): Stay[] {
   days.forEach((d, i) => {
     const city = baseCity(d.city), hotel = d.hotel.trim();
     if (!city && !hotel) return;
+    if (isLastDay(days, i) && !hotel) return;
     const last = out[out.length - 1];
     if (last && last.city === city && last.hotel === hotel && last.from + last.nights === i) last.nights++;
     else out.push({ city, hotel, from: i, nights: 1 });
@@ -355,7 +372,7 @@ export function travelLine(t: Travel, f: TimeFormat = "24h", cur = ""): string {
     mins != null ? `(${fmtDuration(mins)})` : "",
     arr ? `arrive ${fmtTime(arr, f)}` : "",
     t.cost != null ? fmtMoney(t.cost, cur) : "",
-    t.booked ? "✓ booked" : "",
+    t.booked ? "✓ booked" : needsBooking(t) ? "to book" : "",
   ].filter(Boolean).join("  ");
 }
 export function itemLine(it: Item, cur = ""): string {

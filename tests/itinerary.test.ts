@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   analyseDay, baseCity, costs, dayDate, entryEnd, fmtDay, fmtDuration, fmtTime, lastPlace, mapsDayRoute, mapsDirections, newActivity, newItem, newTravel,
-  nextStart, parseDays, parseDuration, parseMoney, parseTime, planInputSchema, sortByTime, stays, toHtmlTable, toPlainText, travelArrive, travelMinutes, type Day,
+  nextStart, parseDays, parseDuration, parseMoney, parseTime, planInputSchema, sortByTime, stays, isLastDay, needsBooking, type Travel, toHtmlTable, toPlainText, travelArrive, travelMinutes, type Day,
 } from "@/lib/itinerary";
 
 const day = (): Day => ({
@@ -87,6 +87,27 @@ describe("days, stays, costs, links", () => {
     const mk = (city: string, hotel = ""): Day => ({ id: city, city, hotel, notes: "", entries: [] });
     expect(stays([mk("Osaka → Nagoya", "H1"), mk("Nagoya ⇄ Inuyama", "H1"), mk("Nagoya → Takayama", "H2"), mk("Takayama", "H2")]))
       .toEqual([{ city: "Nagoya", hotel: "H1", from: 0, nights: 2 }, { city: "Takayama", hotel: "H2", from: 2, nights: 2 }]);
+  });
+  it("doesn't count a bed on the last day (flying home)", () => {
+    const mk = (city: string, hotel = ""): Day => ({ id: city, city, hotel, notes: "", entries: [] });
+    expect(stays([mk("Osaka", "H1"), mk("Osaka", "H1"), mk("Osaka → Home")])).toEqual([{ city: "Osaka", hotel: "H1", from: 0, nights: 2 }]);
+    expect(stays([mk("Osaka")])).toEqual([{ city: "Osaka", hotel: "", from: 0, nights: 1 }]); // a one-day trip isn't a "last day"
+    expect(isLastDay([mk("a"), mk("b")], 1)).toBe(true);
+    expect(isLastDay([mk("a")], 0)).toBe(false);
+  });
+  it("knows which rides need booking", () => {
+    const t = (mode: Travel["mode"], extra: Partial<Travel> = {}) => ({ ...newTravel("", "A", mode), ...extra });
+    expect(needsBooking(t("flight"))).toBe(true);
+    expect(needsBooking(t("shinkansen"))).toBe(true);
+    expect(needsBooking(t("subway"))).toBe(false);
+    expect(needsBooking(t("train"))).toBe(false);
+    expect(needsBooking(t("walk"))).toBe(false);
+    expect(needsBooking(t("bus", { needsBooking: false }))).toBe(false);   // local bus, tap in
+    expect(needsBooking(t("train", { needsBooking: true }))).toBe(true);  // limited express seat
+    expect(needsBooking(t("subway", { booked: true }))).toBe(true);
+    expect(needsBooking(t("train", { bookBy: "2027-01-01" }))).toBe(true);
+    // old saved data has no needsBooking field
+    expect(parseDays([{ id: "d", city: "", hotel: "", notes: "", entries: [{ id: "x", kind: "travel", mode: "bus" }] }])[0].entries[0]).toMatchObject({ needsBooking: null, costSource: "" });
   });
   it("adds up costs (maybe-spots excluded)", () => {
     expect(costs([day()])).toEqual({ spots: 1000, transport: 200, total: 1200 });
