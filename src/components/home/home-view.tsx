@@ -9,6 +9,7 @@ import {
 import { usePrefs } from "@/components/prefs";
 import { ModeIcon } from "@/components/mode-icon";
 import { RailStrip } from "@/components/rail-strip";
+import { DayPlate, RideBar, Station } from "@/components/signs";
 import { sortTrips } from "@/components/shell/app-shell";
 import { CalendarTile, TripCard, countdown, tripPhase, type TripLite } from "@/components/trips/trip-card";
 
@@ -210,19 +211,27 @@ function Welcome({ name }: { name: string }) {
         <Link href="/trips?import=1" className="inline-flex h-12 items-center gap-2 rounded-xl border border-line bg-surface px-5 font-semibold hover:bg-surface2"><ClipboardPaste className="size-5" />Bring in a Google Doc</Link>
       </div>
       <figure className="mt-12 overflow-hidden rounded-2xl border border-line bg-surface text-left text-sm shadow-card">
-        <div className="grid grid-cols-[34%_1fr]">
-          <div className="border-r border-line bg-surface2/60 p-4">
-            <div className="text-xs font-bold text-accent">Day 3</div>
-            <div className="font-semibold">Sat 26 Dec</div>
-            <div className="mt-1 font-display text-lg">Nagoya ⇄ Inuyama</div>
-            <div className="mt-1 flex items-center gap-1 text-xs text-muted"><BedDouble className="size-3.5" />Hotel near Nagoya Stn</div>
+        <div className="grid grid-cols-[36%_1fr]">
+          <div className="space-y-2 border-r border-line bg-surface2/45 p-4">
+            <DayPlate n={3} date={new Date(Date.UTC(2026, 11, 26))} compact />
+            <div className="font-display text-xl font-bold leading-tight">Nagoya ⇄ Inuyama</div>
+            <div className="flex items-center gap-1 text-xs text-muted"><BedDouble className="size-3.5" />Hotel near Nagoya Stn</div>
           </div>
-          <div className="space-y-2 p-4">
-            <div><b className="tabular-nums">8:00am</b> <span className="font-semibold">Nagoya</span></div>
-            <ul className="ml-5 list-disc text-muted"><li>Atsuta Jingu</li><li>Nagoya Castle (¥1,000)</li></ul>
-            <div className="flex items-center gap-2 border-l-2 border-dashed border-sage/60 py-1 pl-3 text-sage"><ModeIcon mode="train" />12:00pm · Nagoya → Inuyama · 30 min · arrive 12:30pm</div>
-            <div><b className="tabular-nums">12:30pm</b> <span className="font-semibold">Inuyama</span></div>
-          </div>
+          {/* the same rail line as the real plan: stops are stations, the ride is the green stretch */}
+          <ol className="relative space-y-2 p-4 before:absolute before:inset-y-6 before:left-[calc(1rem+4rem+0.5rem+6.5px)] before:w-[3px] before:rounded-full before:bg-rail">
+            <li className="grid grid-cols-[4rem_16px_1fr] gap-2">
+              <b className="font-display text-[15px]">8:00am</b><Station className="mt-[3px]" />
+              <div><div className="font-bold">Nagoya</div><ul className="text-muted"><li>· Atsuta Jingu</li><li>· Nagoya Castle <span className="text-xs">¥1,000</span></li></ul></div>
+            </li>
+            <li className="grid grid-cols-[4rem_16px_1fr] gap-2">
+              <b className="pt-1 font-display text-[15px] text-sage">12:00pm</b><RideBar />
+              <div className="flex flex-wrap items-center gap-x-2 rounded-lg bg-sage/[0.08] px-2.5 py-1 text-sage ring-1 ring-sage/15"><ModeIcon mode="train" /><span className="text-ink">Nagoya → Inuyama</span><span className="text-muted">30 min · arrive 12:30pm</span></div>
+            </li>
+            <li className="grid grid-cols-[4rem_16px_1fr] gap-2">
+              <b className="font-display text-[15px]">12:30pm</b><Station className="mt-[3px]" />
+              <div className="font-bold">Inuyama</div>
+            </li>
+          </ol>
         </div>
         <figcaption className="border-t border-line p-3 text-center text-xs text-muted">Copy it back into Google Docs any time. It pastes as the same table.</figcaption>
       </figure>

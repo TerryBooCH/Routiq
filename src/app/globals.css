@@ -88,6 +88,7 @@ textarea.cell-input { resize: none; field-sizing: content; min-height: 1.6em; }
   body { font-size: 10.5pt; }
   .print-table { box-shadow: none !important; border-radius: 0 !important; }
   .print-row { break-inside: avoid; }
-  .cell-input { border: 0 !important; padding: 0; margin: 0; }
+  .cell-input:not(select) { border: 0 !important; padding: 0; margin: 0; }
+  select.cell-input { border: 0 !important; }
   .cell-input::placeholder { color: transparent !important; }
 }

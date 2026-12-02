@@ -8,6 +8,7 @@ import {
 } from "@/lib/itinerary";
 import { useTrip } from "./context";
 import { ModeIcon } from "@/components/mode-icon";
+import { DayPlate } from "@/components/signs";
 import { dayCities, fresh, geoKey, useLocate } from "./places";
 import { distanceKm, outliers, parseMapsLink } from "@/lib/geo";
 import { api } from "@/lib/client/api";
@@ -73,9 +74,8 @@ function DayCard({ d, i, locating, onEdit }: { d: Day; i: number; locating: bool
   return (
     <section id={`card-day-${i + 1}`} className="scroll-mt-40 overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface2/50 px-4 py-3">
-        <span className="font-display text-2xl leading-none">Day {i + 1}</span>
-        <span className="text-sm font-semibold">{fmtDay(date, { weekday: "short", day: "numeric", month: "short" })}</span>
-        {d.city && <span className="rounded-full bg-sage/15 px-2.5 py-0.5 text-xs font-bold text-sage">{d.city}</span>}
+        <DayPlate n={i + 1} date={date} compact />
+        {d.city && <span className="font-display text-xl font-bold leading-tight">{d.city}</span>}
         {travelMins > 0 && <span className="text-xs text-muted">{fmtDuration(travelMins)} travelling</span>}
         <span className="ml-auto flex items-center gap-1">
           {route && <a href={route} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-muted hover:bg-surface hover:text-ink"><ExternalLink className="size-3.5" />Directions</a>}

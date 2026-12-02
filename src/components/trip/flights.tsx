@@ -1,8 +1,8 @@
 "use client";
 import { useState } from "react";
-import { Plane, PlaneLanding, PlaneTakeoff, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, Plane, PlaneLanding, PlaneTakeoff, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/client/api";
-import { type Flight, dayDate, newFlight } from "@/lib/itinerary";
+import { type Flight, dayDate, fmtDay, fmtTime, newFlight } from "@/lib/itinerary";
 import { AutoText, TimeField, cell } from "@/components/fields";
 import { useTrip } from "./context";
 
@@ -15,6 +15,10 @@ export function FlightsSection({ leg }: { leg: Flight["leg"] }) {
   const Icon = leg === "out" ? PlaneTakeoff : PlaneLanding;
   // airline / flight no. / booking ref / notes stay folded away until used, so an empty flight is one short row
   const [openDetails, setOpenDetails] = useState<Set<string>>(() => new Set());
+  // phones: a filled-in flight shows as one summary line; tap it to edit (new and half-filled ones open as a form)
+  const [editing, setEditing] = useState<Set<string>>(() => new Set());
+  const { fmt } = useTrip();
+  const when = (d: string, t: string) => [d ? fmtDay(new Date(`${d}T00:00:00Z`), { weekday: "short", day: "numeric", month: "short" }) : "", t ? fmtTime(t, fmt) : ""].filter(Boolean).join(" ");
 
   const iso = (i: number) => dayDate(trip.startDate, i)?.toISOString().slice(0, 10) ?? "";
   const add = () => {
@@ -24,6 +28,7 @@ export function FlightsSection({ leg }: { leg: Flight["leg"] }) {
     const f = newFlight(leg, prev ? { airline: prev.airline, from: prev.to, departDate: prev.arriveDate || prev.departDate } : { departDate: date });
     focus(prev ? `flight-no-${f.id}` : `flight-from-${f.id}`);
     if (prev) setOpenDetails((o) => new Set(o).add(f.id));
+    setEditing((o) => new Set(o).add(f.id));
     setExtras((x) => ({ ...x, flights: [...(x.flights ?? []), f] }));
   };
   const upd = (id: string, p: Partial<Flight>) => setExtras((x) => ({ ...x, flights: (x.flights ?? []).map((f) => (f.id === id ? { ...f, ...p } : f)) }));
@@ -43,9 +48,20 @@ export function FlightsSection({ leg }: { leg: Flight["leg"] }) {
         <Icon className="size-4 text-accent" />{title}
       </div>
       <ol>
-        {mine.map((f, k) => (
+        {mine.map((f, k) => {
+          const folded = !editing.has(f.id) && !!f.from.trim() && !!f.to.trim();
+          return (
           <li key={f.id} className={cn("group/flight px-4 py-3", k > 0 && "border-t border-dashed border-line")}>
-            <div className="flex items-start gap-3">
+            {folded && (
+              <button type="button" onClick={() => setEditing((o) => new Set(o).add(f.id))} className="flex w-full items-start gap-2 text-left sm:hidden" aria-label={`Edit flight ${f.from} to ${f.to}`}>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold leading-snug">{f.from} → {f.to}</span>
+                  <span className="block text-sm text-muted">{[when(f.departDate, f.departTime), when(f.arriveDate && f.arriveDate !== f.departDate ? f.arriveDate : "", f.arriveTime)].filter(Boolean).join(" → ") || "Add times"}{f.number && ` · ${f.number}`}</span>
+                </span>
+                <ChevronDown className="mt-1 size-4 shrink-0 text-muted" aria-hidden />
+              </button>
+            )}
+            <div className={cn("flex items-start gap-3", folded && "max-sm:hidden")}>
               <Plane className="mt-1.5 hidden size-4 shrink-0 text-sage sm:block" aria-hidden />
               <div className="grid min-w-0 flex-1 gap-x-4 gap-y-2 sm:grid-cols-2 lg:grid-cols-[1.2fr_1.2fr_1fr_1fr]">
                 <Lbl label="From"><input data-focus={`flight-from-${f.id}`} value={f.from} onChange={(e) => upd(f.id, { from: e.target.value })} placeholder="e.g. Singapore Changi T2" maxLength={200} aria-label="Flying from" className={cn(cell, "font-semibold")} /></Lbl>
@@ -69,8 +85,13 @@ export function FlightsSection({ leg }: { leg: Flight["leg"] }) {
                 <Trash2 className="size-4" />
               </button>
             </div>
+            {!folded && editing.has(f.id) && f.from.trim() && f.to.trim() && (
+              <button type="button" onClick={() => setEditing((o) => { const n = new Set(o); n.delete(f.id); return n; })}
+                className="no-print mt-2 h-9 w-full rounded-lg bg-surface2 text-sm font-semibold sm:hidden">Done</button>
+            )}
           </li>
-        ))}
+          );
+        })}
       </ol>
       <button onClick={add} className="no-print flex w-full items-center justify-center gap-1.5 border-t border-line py-2.5 text-sm font-semibold text-accent hover:bg-surface2/60">
         <Plus className="size-4" />Add a connecting flight

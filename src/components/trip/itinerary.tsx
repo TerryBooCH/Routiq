@@ -19,6 +19,7 @@ import { FareButton } from "./fare";
 import { LookupBar, patchFor, type PlaceResult } from "./lookups";
 
 import { FlightsSection } from "./flights";
+import { DayPlate, RideBar, Station } from "@/components/signs";
 
 /* ================================================================== */
 
@@ -120,19 +121,7 @@ function DayRow({ day: d, index: i, onInsertAfter }: { day: Day; index: number; 
       {/* stays in view beside a long day, so you always know which day you're looking at */}
       <div className="space-y-1.5 px-5 py-5 md:sticky md:top-14 md:px-4 md:py-4">
         <div className="flex items-start gap-2">
-          {/* the day as a station sign: yellow plate with the day number, the date beside it */}
-          <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            <div className="grid min-w-11 shrink-0 place-items-center rounded-lg bg-sign px-1.5 pb-1 pt-0.5 text-signink shadow-[inset_0_-3px_0_rgb(0_0_0/0.12)]" aria-label={`Day ${i + 1}`}>
-              <span className="text-[10px] font-semibold leading-none">Day</span>
-              <span className="font-display text-[26px] font-bold leading-none">{i + 1}</span>
-            </div>
-            <div className="min-w-0 font-display leading-tight">
-              {date ? <>
-                <div className="text-[15px] font-semibold text-muted">{fmtDay(date, { weekday: "long" })}</div>
-                <div className="text-xl font-bold">{fmtDay(date, { day: "numeric", month: "short" })}</div>
-              </> : <span className="font-sans text-sm text-muted">Add a first day to see dates</span>}
-            </div>
-          </div>
+          <DayPlate n={i + 1} date={date} className="flex-1" />
           <div className="no-print">
             <Menu label={`Day ${i + 1} options`} align="right" trigger={<span className="grid size-7 place-items-center rounded-md text-muted hover:bg-surface2 hover:text-ink"><MoreHorizontal className="size-4" /></span>} items={[
               { label: "Move day up", icon: ArrowUp, onClick: () => setDays((ds) => move(ds, i, i - 1)), disabled: i === 0 },
@@ -156,7 +145,7 @@ function DayRow({ day: d, index: i, onInsertAfter }: { day: Day; index: number; 
             <button onClick={() => setWantBed(true)} className="no-print text-xs font-semibold text-accent hover:underline">add one</button>
           </div>
         ) : (
-          <div className="flex items-start gap-1.5">
+          <div className={cn("flex items-start gap-1.5", !d.hotel.trim() && "print:hidden")}>
             <BedDouble className="mt-[5px] size-4 shrink-0 text-muted" aria-hidden />
             <AutoText value={d.hotel} onChange={(v) => setDay((x) => ({ ...x, hotel: v }))} placeholder="Where are you sleeping?" label={`Day ${i + 1} hotel`} maxLength={300} className="text-sm"
               autoFocus={wantBed && !d.hotel} onBlur={() => setWantBed(false)} />
@@ -265,7 +254,7 @@ function BlockRow({ e, day, date, first, last, set, remove, moveBy, insertTravel
         <TimeField value={e.endTime} onChange={(v) => set((x) => ({ ...x, endTime: v }))} label="End time" format={fmt} placeholder="until"
           className={cn("text-[13px] text-muted", !e.endTime && "opacity-0 transition focus:opacity-100 group-hover/entry:opacity-100 group-focus-within/entry:opacity-100")} />
       </div>
-      <span className={cn("relative z-[1] mt-[5px] size-3.5 justify-self-center rounded-full border-[3px] bg-surface", e.time ? "border-ink" : "border-muted/60")} aria-hidden />
+      <Station dim={!e.time} className="mt-[5px]" />
 
       <div className="min-w-0">
         <AutoText
@@ -279,7 +268,7 @@ function BlockRow({ e, day, date, first, last, set, remove, moveBy, insertTravel
           }}
           // a stop that already lists places doesn't need a heading: keep the hint quiet so it doesn't read as content
           placeholder={e.items.length ? "Add a heading (optional)" : "Where to? (e.g. Nagoya Castle area)"} label="Stop name"
-          className={cn("text-[15px] font-bold sm:text-[16px]", e.items.length > 0 && "placeholder:text-[13px] placeholder:font-normal placeholder:italic")}
+          className={cn("text-[15px] font-bold sm:text-[16px]", e.items.length > 0 && "placeholder:text-[13px] placeholder:font-normal placeholder:italic", !e.title.trim() && "print:hidden")}
         />
         {e.notes || noteOpen ? (
           <AutoText value={e.notes} onChange={(v) => set((x) => ({ ...x, notes: v }))} placeholder="Notes" label="Block notes" maxLength={2000}
@@ -384,7 +373,7 @@ function TravelRow({ e, day, first, last, set, remove, moveBy }: RowProps<Travel
         <TimeField value={e.time} onChange={(v) => upd({ time: v })} label="Departure time" format={fmt} placeholder="leave" className="font-bold text-sage" />
       </div>
       {/* the ride itself: a thick stretch of line in the ride colour */}
-      <span className="relative z-[1] -my-1 w-[5px] self-stretch justify-self-center rounded-full bg-sage max-sm:row-span-2" aria-hidden />
+      <RideBar className="-my-1 max-sm:row-span-2" />
 
       {/* phones: the ride uses the width under its departure time, so "from → to" fits on one line */}
       <div className="min-w-0 rounded-lg bg-sage/[0.08] py-1.5 pl-2.5 pr-2 ring-1 ring-sage/15 max-sm:col-span-2 max-sm:col-start-3 max-sm:row-start-2 max-sm:mt-0.5">
@@ -402,12 +391,12 @@ function TravelRow({ e, day, first, last, set, remove, moveBy }: RowProps<Travel
           <AutoWidth focusKey={`to-${e.id}`} value={e.to} onChange={(v) => upd({ to: v })} placeholder="to" label="To" />
           {/* phones: where you're going on the first line, how long it takes on the second */}
           <span className="basis-full sm:hidden" aria-hidden />
-          <span className="inline-flex items-center gap-0.5 text-muted">
+          <span className={cn("inline-flex items-center gap-0.5 text-muted", mins == null && "print:hidden")}>
             <Clock className="size-3.5" aria-hidden />
             {e.minutesEstimate && e.minutes != null && <span className="text-muted" title="AI estimate. Type a time to replace it.">≈</span>}
             <DurationField value={e.minutes} onChange={(v) => upd({ minutes: v, minutesEstimate: false })} suggested={e.minutes == null ? mins : null} />
           </span>
-          <span className="inline-flex items-center gap-0.5 text-muted">
+          <span className={cn("inline-flex items-center gap-0.5 text-muted", !e.arrive && !arrive && "print:hidden")}>
             <span className="text-xs font-semibold">arrive</span>
             <TimeField value={e.arrive} onChange={(v) => upd({ arrive: v })} label="Arrival time" format={fmt} suggested={!e.arrive ? arrive : ""} placeholder="--" />
           </span>

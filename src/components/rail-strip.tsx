@@ -10,7 +10,8 @@ export type Station = { city: string; nights: number; hotel?: string; onClick?: 
 export function RailStrip({ stations, className, size = "md" }: { stations: Station[]; className?: string; size?: "md" | "sm" }) {
   if (!stations.length) return null;
   return (
-    <ol className={cn("no-scrollbar flex overflow-x-auto", className)} aria-label="Where you'll stay">
+    // phones: when the line runs off the edge, fade it out so it's clear there's more to scroll
+    <ol className={cn("no-scrollbar flex overflow-x-auto", stations.length > 3 && "max-sm:[mask-image:linear-gradient(to_right,black_82%,transparent)]", className)} aria-label="Where you'll stay">
       {stations.map((s, k) => {
         const first = k === 0, last = k === stations.length - 1;
         const body = (
