@@ -29,6 +29,13 @@ const id = z.string().min(1).max(40);
 const link = z.string().max(2000).default("").refine((s) => s === "" || /^https?:\/\//i.test(s), "Links must start with http(s)://");
 
 /** One "- spot" bullet inside a time block. */
+/** Where something is (looked up). q = what was looked up, so a renamed place gets located again. */
+export const geoSchema = z.object({
+  lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180),
+  q: z.string().max(400).catch("").default(""), approx: z.boolean().catch(false).default(false),
+}).nullable().catch(null).default(null);
+export type Geo = NonNullable<z.infer<typeof geoSchema>>;
+
 export const itemSchema = z.object({
   id,
   text: text(300),
@@ -43,6 +50,7 @@ export const itemSchema = z.object({
   closedRanges: z.array(z.object({ from: z.string().regex(/^\d{2}-\d{2}$/), to: z.string().regex(/^\d{2}-\d{2}$/) })).max(8).catch([]).default([]),
   hours: z.string().max(160).catch("").default(""),
   infoChecked: z.boolean().catch(false).default(false),
+  geo: geoSchema,
 });
 export const activitySchema = z.object({
   id,
@@ -79,6 +87,7 @@ export const daySchema = z.object({
   id,
   city: text(200),
   hotel: text(300),
+  hotelGeo: geoSchema.optional(),
   notes: text(2000),
   entries: z.array(entrySchema).max(100).default([]),
 });
@@ -86,7 +95,24 @@ export const daysSchema = z.array(daySchema).max(120);
 
 export const todoSchema = z.object({ id, text: text(300), done: z.boolean().default(false), due: date.default(""), link, cost: money });
 export const listItemSchema = z.object({ id, text: text(300), done: z.boolean().default(false) });
-export const listSchema = z.object({ id, title: text(120), items: z.array(listItemSchema).max(200).default([]) });
+/** A popular shop / restaurant for a food on a city's food list (looked up). */
+export const shopSchema = z.object({
+  id,
+  name: text(200),
+  food: text(200),       // which food it's known for (matches a list item's text)
+  area: text(200),       // neighbourhood / landmark
+  address: text(300),
+  hours: text(160),
+  price: text(80),       // "¥1,500–3,000 per person"
+  note: text(300),       // what to order, queues…
+  url: link,
+  geo: geoSchema,
+  done: z.boolean().catch(false).default(false), // been there
+});
+export const listSchema = z.object({
+  id, title: text(120), items: z.array(listItemSchema).max(200).default([]),
+  shops: z.array(shopSchema).max(120).optional().catch(undefined),
+});
 /** A flight there or home. Lives outside the day-by-day plan. */
 export const flightSchema = z.object({
   id,
@@ -119,6 +145,7 @@ export type Entry = z.infer<typeof entrySchema>;
 export type Day = z.infer<typeof daySchema>;
 export type Todo = z.infer<typeof todoSchema>;
 export type List = z.infer<typeof listSchema>;
+export type Shop = z.infer<typeof shopSchema>;
 export type Extras = z.infer<typeof extrasSchema>;
 export type Flight = z.infer<typeof flightSchema>;
 export const newFlight = (leg: Flight["leg"], p: Partial<Flight> = {}): Flight => ({
@@ -203,7 +230,7 @@ export const uid = () =>
     : Math.random().toString(36).slice(2, 14);
 
 export const newDay = (city = "", hotel = ""): Day => ({ id: uid(), city, hotel, notes: "", entries: [] });
-export const newItem = (t = ""): Item => ({ id: uid(), text: t, cost: null, costSource: "", costEstimate: false, optional: false, note: "", closedDays: [], closedRanges: [], hours: "", infoChecked: false });
+export const newItem = (t = ""): Item => ({ id: uid(), text: t, cost: null, costSource: "", costEstimate: false, optional: false, note: "", closedDays: [], closedRanges: [], hours: "", infoChecked: false, geo: null });
 export const newActivity = (t = "", title = ""): Activity => ({ id: uid(), kind: "activity", time: t, endTime: "", title, items: [], notes: "" });
 export const newTravel = (t = "", from = "", mode: TravelMode = "train"): Travel => ({
   id: uid(), kind: "travel", time: t, arrive: "", from, to: "", mode, minutes: null, minutesEstimate: false, service: "", cost: null, link: "", booked: false, needsBooking: null, bookBy: "", costSource: "", notes: "",

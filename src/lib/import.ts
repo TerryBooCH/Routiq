@@ -222,9 +222,9 @@ function parseLists(lines: Line[]): List[] {
     const t = ln.text.trim().replace(/^[-•*–·]\s*/, "");
     if (!t) continue;
     if (ln.bullet) {
-      if (!curList) { curList = { id: uid(), title: "Notes", items: [] }; lists.push(curList); }
+      if (!curList) { curList = { id: uid(), title: "Notes", items: [], shops: [] }; lists.push(curList); }
       curList.items.push({ id: uid(), text: t.slice(0, 300), done: false });
-    } else { curList = { id: uid(), title: t.slice(0, 120), items: [] }; lists.push(curList); }
+    } else { curList = { id: uid(), title: t.slice(0, 120), items: [], shops: [] }; lists.push(curList); }
   }
   return lists.filter((l) => l.items.length).slice(0, 60);
 }

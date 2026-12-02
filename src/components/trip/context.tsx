@@ -8,6 +8,8 @@ export type TripCtx = {
   trip: TripState;
   setDays: (fn: (d: Day[]) => Day[]) => void;
   setExtras: (fn: (e: Extras) => Extras) => void;
+  /** change days and extras together (one undo / save step) */
+  setTrip: (fn: (t: TripState) => TripState) => void;
   fmt: TimeFormat;
   cur: string;
   showGaps: boolean;

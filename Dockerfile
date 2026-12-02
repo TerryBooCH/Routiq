@@ -15,7 +15,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 # DATABASE_URL is only needed so `prisma generate` can parse the schema; no connection is made at build time.
-RUN DATABASE_URL=postgresql://build:build@localhost:5432/build npx prisma generate && npx next build
+RUN node scripts/copy-vendor.mjs && DATABASE_URL=postgresql://build:build@localhost:5432/build npx prisma generate && npx next build
 
 FROM base AS runner
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0

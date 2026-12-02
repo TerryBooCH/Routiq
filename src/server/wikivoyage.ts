@@ -13,7 +13,7 @@ const API = () => process.env.WIKIVOYAGE_API || "https://en.wikivoyage.org/w/api
 const UA = "Routiq/1.0 (personal trip planner; https://github.com/TerryBooCH/Routiq)";
 const PAGE_TTL_MS = 24 * 3600_000;
 
-export type Listing = { name: string; alt: string; price: string; hours: string; content: string; page: string };
+export type Listing = { type: string; name: string; alt: string; price: string; hours: string; content: string; page: string; address: string; lat: number | null; lng: number | null };
 
 export const pageUrl = (title: string) => `https://en.wikivoyage.org/wiki/${encodeURIComponent(title.replace(/ /g, "_")).replace(/%2F/g, "/")}`;
 
@@ -70,7 +70,13 @@ export function parseListings(wikitext: string, page: string): Listing[] {
     const params = splitParams(body);
     const name = clean(params.name ?? "");
     if (!name) continue;
-    out.push({ name, alt: clean(params.alt ?? ""), price: clean(params.price ?? ""), hours: clean(params.hours ?? ""), content: clean(params.content ?? "").slice(0, 400), page });
+    const type = (m[1].toLowerCase() === "listing" || m[1].toLowerCase() === "marker" || m[1].toLowerCase() === "vcard" ? (params.type ?? "").toLowerCase() : m[1].toLowerCase()) || "listing";
+    const lat = Number(params.lat), lng = Number(params.long ?? params.lon);
+    const coords = params.lat && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0);
+    out.push({
+      type, name, alt: clean(params.alt ?? ""), price: clean(params.price ?? ""), hours: clean(params.hours ?? ""), content: clean(params.content ?? "").slice(0, 400), page,
+      address: clean(params.address ?? ""), lat: coords ? lat : null, lng: coords ? lng : null,
+    });
   }
   return out;
 }
@@ -141,3 +147,26 @@ export async function listingsFor(places: string[], city: string): Promise<Listi
 
 export const describeListing = (l: Listing) =>
   [`${l.name}${l.alt ? ` (${l.alt})` : ""}`, l.price && `price: ${l.price}`, l.hours && `hours: ${l.hours}`, l.content && l.content.slice(0, 240)].filter(Boolean).join(" — ");
+
+/** Pages about a city: the city page and its district pages ("Osaka/Kita", ...). */
+export async function cityPages(city: string): Promise<string[]> {
+  try {
+    const [top] = await search(city, 1);
+    if (!top) return [];
+    const base = top.split("/")[0];
+    const j = await call({ action: "query", list: "allpages", apprefix: `${base}/`, aplimit: "15", apnamespace: "0" }) as { query?: { allpages?: { title: string }[] } };
+    return [base, ...(j.query?.allpages ?? []).map((p) => p.title)];
+  } catch { return []; }
+}
+
+/** Restaurants, cafés and bars Wikivoyage lists for a city (with map positions where given). Never throws. */
+export async function eatListings(city: string): Promise<Listing[]> {
+  try {
+    const pages = await cityPages(city);
+    if (!pages.length) return [];
+    return (await listingsOn(pages)).filter((l) => l.type === "eat" || l.type === "drink");
+  } catch (e) {
+    log("warn", "wikivoyage eat listings failed", { city, err: e instanceof Error ? e.message : String(e) });
+    return [];
+  }
+}

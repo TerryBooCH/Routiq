@@ -32,7 +32,7 @@ export function TripEditor({ id, initial, initialTab, initialUpdatedAt, fareLook
   const [shareOpen, setShareOpen] = useState(false);
   const router = useRouter();
   const { prefs } = usePrefs();
-  const [trip, setTrip] = useState<TripState>(() => ({ ...initial, days: initial.days.length ? initial.days : [{ id: "d0", city: "", hotel: "", notes: "", entries: [] }] }));
+  const [trip, setTrip] = useState<TripState>(() => ({ ...initial, days: initial.days.length ? initial.days : [{ id: "d0", city: "", hotel: "", hotelGeo: null, notes: "", entries: [] }] }));
   const [tab, setTabState] = useState<Tab>(initialTab);
   const [save, setSave] = useState<SaveState>("saved");
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -169,7 +169,7 @@ export function TripEditor({ id, initial, initialTab, initialUpdatedAt, fareLook
     return () => window.removeEventListener("keydown", onKey);
   }, [undo, doUndo]);
   const ctx = useMemo(() => ({
-    trip, setDays, setExtras, fmt: prefs.timeFormat, cur, showGaps: prefs.showGaps, defaultMode: prefs.defaultMode, fareLookup,
+    trip, setDays, setExtras, setTrip, fmt: prefs.timeFormat, cur, showGaps: prefs.showGaps, defaultMode: prefs.defaultMode, fareLookup,
     focus: (k: string) => { pendingFocus.current = k; }, goToDay, withUndo,
   }), [trip, setDays, setExtras, prefs.timeFormat, prefs.showGaps, prefs.defaultMode, fareLookup, cur, goToDay, withUndo]);
 

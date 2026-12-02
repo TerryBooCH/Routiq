@@ -152,7 +152,7 @@ export function LookupBar({ times = true }: { times?: boolean }) {
   const showTimes = times && (t.legs.length > 0 || !!t.state);
   if (!showPlaces && !showRecheck && !showTimes) return null;
   return (
-    <div className="no-print mb-3 flex flex-wrap items-center justify-end gap-2">
+    <div className="no-print flex flex-wrap items-center justify-end gap-2">
       {showPlaces && (
         <button onClick={() => void p.run(false)} disabled={!!s} title="Look up the adult entry price, opening hours and closing days of every place that doesn't have them yet" className={btn}>
           {busy ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}

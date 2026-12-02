@@ -1,8 +1,9 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { DayCards } from "./day-cards";
 import {
   ArrowDown, ArrowUp, BedDouble, ChevronDown, CircleHelp, CopyPlus, Map as MapIcon, MapPin, MoreHorizontal, Navigation, Plus, SortAsc,
-  StickyNote, Trash2, TriangleAlert, X, Clock, Hourglass, PlaneTakeoff, Loader2, Search,
+  StickyNote, Trash2, TriangleAlert, X, Clock, Hourglass, PlaneTakeoff, Loader2, Search, LayoutList, Table2,
 } from "lucide-react";
 import { cn } from "@/lib/client/api";
 import {
@@ -24,6 +25,13 @@ import { FlightsSection } from "./flights";
 export function ItineraryTab() {
   const { trip, setDays, focus, goToDay } = useTrip();
   const { days, startDate } = trip;
+  const [view, setViewState] = useState<"table" | "days">("table");
+  useEffect(() => { try { if (localStorage.getItem("routiq:itineraryView") === "days") setViewState("days"); } catch { /* ignore */ } }, []);
+  const setView = (v: "table" | "days") => { setViewState(v); try { localStorage.setItem("routiq:itineraryView", v); } catch { /* ignore */ } };
+  const jump = (i: number) => {
+    if (view === "days") document.getElementById(`card-day-${i + 1}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    else goToDay(i);
+  };
   const addDay = (after = days.length - 1) => setDays((ds) => {
     const prev = ds[after];
     const atEnd = after === ds.length - 1;
@@ -42,7 +50,7 @@ export function ItineraryTab() {
         <div className="no-print sticky top-[6.25rem] z-10 -mx-5 mb-3 overflow-x-auto bg-bg/90 px-5 py-2 backdrop-blur sm:-mx-6 sm:px-6 md:top-11">
           <div className="flex gap-1.5">
             {days.map((d, i) => (
-              <button key={d.id} onClick={() => goToDay(i)}
+              <button key={d.id} onClick={() => jump(i)}
                 className="shrink-0 rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium hover:border-accent hover:text-accent">
                 {fmtDay(dayDate(startDate, i), { day: "numeric", month: "short" }) || `Day ${i + 1}`}
                 {d.city && <span className="ml-1 font-normal text-muted">{baseCity(d.city)}</span>}
@@ -52,10 +60,21 @@ export function ItineraryTab() {
         </div>
       )}
 
-      <LookupBar />
+      <div className="no-print mb-3 flex flex-wrap items-start justify-between gap-2">
+        <div className="inline-flex rounded-xl border border-line bg-surface2/60 p-1" role="radiogroup" aria-label="How to show the itinerary">
+          {([["table", "Table", Table2], ["days", "Day by day", LayoutList]] as const).map(([v, label, Icon]) => (
+            <button key={v} role="radio" aria-checked={view === v} onClick={() => setView(v)}
+              className={cn("inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition", view === v ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink")}>
+              <Icon className="size-4" />{label}
+            </button>
+          ))}
+        </div>
+        <div className="min-w-0 flex-1"><LookupBar /></div>
+      </div>
 
       <div className="mb-3"><FlightsSection leg="out" /></div>
 
+      {view === "days" ? <DayCards onEdit={(i) => { setView("table"); setTimeout(() => goToDay(i), 60); }} /> : (
       <div className="print-table overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
         <div className="hidden border-b border-line bg-surface2/70 text-sm font-bold text-muted md:grid md:grid-cols-[minmax(210px,26%)_1fr]">
           <div className="border-r border-line px-4 py-3">The day &amp; where you sleep</div>
@@ -66,6 +85,7 @@ export function ItineraryTab() {
           <Plus className="size-4" />Add day
         </button>
       </div>
+      )}
 
       <div className="mt-3"><FlightsSection leg="back" /></div>
     </div>
