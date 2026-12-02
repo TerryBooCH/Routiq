@@ -94,7 +94,11 @@ export const daySchema = z.object({
 export const daysSchema = z.array(daySchema).max(120);
 
 export const todoSchema = z.object({ id, text: text(300), done: z.boolean().default(false), due: date.default(""), link, cost: money });
-export const listItemSchema = z.object({ id, text: text(300), done: z.boolean().default(false) });
+export const listItemSchema = z.object({
+  id, text: text(300), done: z.boolean().default(false),
+  /** short description (food lists: what the dish is), shown when the item is opened */
+  desc: z.string().max(400).catch("").optional(),
+});
 /** A popular shop / restaurant for a food on a city's food list (looked up). */
 export const shopSchema = z.object({
   id,

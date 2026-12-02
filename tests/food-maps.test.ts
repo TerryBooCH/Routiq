@@ -17,28 +17,20 @@ vi.mock("@/lib/db", () => ({
 beforeAll(() => { process.env.NOMINATIM_GAP_MS = "0"; process.env.PHOTON_GAP_MS = "0"; });
 afterEach(() => { vi.unstubAllGlobals(); store.clear(); });
 
-const { distanceKm, fmtNear, mealAt, walkMinutes } = await import("@/lib/geo");
+const { distanceKm } = await import("@/lib/geo");
 const { cleanPlace, geocode } = await import("@/server/geo");
-const { findShops, suggestFoods } = await import("@/server/food");
-const { dayCities, placesNear, plannedPlaces, shopsNearDay, foodLists } = await import("@/components/trip/places");
+const { describeFoods, findShops, suggestFoods } = await import("@/server/food");
+const { dayCities, foodLists } = await import("@/components/trip/places");
 const { newItem } = await import("@/lib/itinerary");
 
 const AI = { keys: { gemini: ["key-food-1234"] } };
 const geminiOk = (text: string) => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }), { status: 200 });
 const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
 
-describe("distances and meals", () => {
-  it("measures distance and walking time", () => {
-    const castle = { lat: 35.1856, lng: 136.8992 }, tower = { lat: 35.1723, lng: 136.9087 }; // Nagoya Castle → Nagoya TV Tower
-    const km = distanceKm(castle, tower);
+describe("distances", () => {
+  it("measures distance", () => {
+    const km = distanceKm({ lat: 35.1856, lng: 136.8992 }, { lat: 35.1723, lng: 136.9087 }); // Nagoya Castle → Nagoya TV Tower
     expect(km).toBeGreaterThan(1.5); expect(km).toBeLessThan(1.9);
-    expect(walkMinutes(0.4)).toBe(7);
-    expect(fmtNear(0.4)).toBe("7 min walk");
-    expect(fmtNear(5)).toBe("5.0 km away");
-  });
-  it("names the meal a time suits", () => {
-    expect(["08:00", "12:15", "15:30", "19:00", "22:30", "01:00"].map(mealAt)).toEqual(["breakfast", "lunch", "tea break", "dinner", "supper", "supper"]);
-    expect(mealAt("")).toBeNull();
   });
 });
 
@@ -79,19 +71,23 @@ describe("locating places", () => {
 });
 
 describe("food lists", () => {
-  it("suggests foods in the user's style, leaving out ones already listed", async () => {
+  it("suggests foods as a name plus a short description, leaving out ones already listed", async () => {
     let prompt = "";
     vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
       prompt = JSON.parse(String(init?.body)).contents[0].parts[0].text;
-      return geminiOk('```json\n["Hitsumabushi (eel rice)", "Miso katsu", "Tebasaki (fried chicken wings)", "Kishimen (flat noodles)"]\n```');
+      return geminiOk('```json\n[{"name":"Hitsumabushi","desc":"Grilled eel over rice, eaten three ways."},{"name":"Miso katsu","desc":"Pork cutlet in red miso."},{"name":"Tebasaki (fried chicken wings)"},{"name":"Kishimen","desc":"Flat udon noodles."}]\n```');
     }));
     const r = await suggestFoods(AI, "Nagoya", ["Miso katsu", "tebasaki"]);
-    expect(r).toEqual(["Hitsumabushi (eel rice)", "Kishimen (flat noodles)"]);
+    expect(r).toEqual([{ name: "Hitsumabushi", desc: "Grilled eel over rice, eaten three ways." }, { name: "Kishimen", desc: "Flat udon noodles." }]);
     expect(prompt).toContain("Nagoya");
-    expect(prompt).toContain('"Hitsumabushi (eel rice)"');
   });
 
-  it("finds shops, using Wikivoyage positions when the shop is listed there, and locating the others", async () => {
+  it("splits 'Name (explanation)' answers and describes existing foods", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => geminiOk('["Grilled eel over rice.", ""]')));
+    expect(await describeFoods(AI, "Nagoya", ["Hitsumabushi", "Mystery thing"])).toEqual(["Grilled eel over rice.", ""]);
+  });
+
+  it("finds shops in one request, keeping Wikivoyage's position when the shop is listed there", async () => {
     let prompt = "";
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
       const u = new URL(url);
@@ -110,44 +106,23 @@ describe("food lists", () => {
       prompt = JSON.parse(String(init?.body)).contents[0].parts[0].text;
       return geminiOk('[{"n":1,"name":"Atsuta Horaiken","area":"Atsuta","price":"¥4,000"},{"n":2,"name":"Yabaton Yabacho","area":"Sakae","address":"3-6-18 Osu","note":"Order the waraji katsu"}]');
     }));
-    const shops = await findShops(AI, "Nagoya", ["Hitsumabushi (eel rice)", "Miso katsu"], ["Nagoya Castle"]);
+    const shops = await findShops(AI, "Nagoya", ["Hitsumabushi (eel rice)", "Miso katsu"]);
     expect(prompt).toContain("Atsuta Horaiken — 503 Godo-cho");
-    expect(prompt).toContain("Nagoya Castle");
     expect(shops.map((s) => [s.name, s.food])).toEqual([["Atsuta Horaiken", "Hitsumabushi (eel rice)"], ["Yabaton Yabacho", "Miso katsu"]]);
     expect(shops[0].geo).toMatchObject({ lat: 35.1255, lng: 136.9086 });
     expect(shops[0].url).toContain("wikivoyage.org/wiki/Nagoya");
-    expect(shops[1].geo).toMatchObject({ lat: 35.1631 });
+    expect(shops[1].geo).toBeNull(); // not looked up on the map
   });
 });
 
-describe("food near your plans", () => {
-  const item = (text: string, lat: number, lng: number, city: string) => ({ ...newItem(text), geo: { lat, lng, q: `${text}|${city}`.toLowerCase(), approx: false } });
-  const trip = {
-    title: "T", startDate: "2026-12-24",
-    days: [
-      { id: "d1", city: "Kyoto → Nagoya", hotel: "", notes: "", entries: [{ id: "e1", kind: "activity" as const, time: "11:00", endTime: "12:30", title: "Castle", notes: "", items: [item("Nagoya Castle", 35.1856, 136.8992, "Kyoto")] }] },
-      { id: "d2", city: "Nagoya ⇄ Gifu", hotel: "", notes: "", entries: [{ id: "e2", kind: "activity" as const, time: "18:00", endTime: "", title: "", notes: "", items: [item("Gifu Castle", 35.4333, 136.7822, "Gifu")] }] },
-    ],
-    extras: {
-      currency: "¥", travellers: 1, todos: [], lists: [
-        { id: "l1", title: "Nagoya", items: [{ id: "f", text: "Miso katsu", done: false }], shops: [{ id: "s1", name: "Near castle", food: "Miso katsu", area: "", address: "", hours: "", price: "", note: "", url: "", done: false, geo: { lat: 35.1840, lng: 136.9010, q: "", approx: false } }] },
-        { id: "l2", title: "Packing", items: [], shops: [] },
-      ],
-    },
-  };
+describe("food lists", () => {
   it("knows which cities a day is in (a day trip's places are at the far end)", () => {
     expect(dayCities("Nagoya ⇄ Gifu")).toEqual(["Gifu", "Nagoya"]);
     expect(dayCities("Kyoto → Nagoya")).toEqual(["Kyoto", "Nagoya"]);
   });
-  it("finds shops near each day's places, with the meal the visit time suits", () => {
-    const planned = plannedPlaces(trip.days);
-    expect(planned.map((p) => [p.name, p.day, p.meal])).toEqual([["Nagoya Castle", 0, "lunch"], ["Gifu Castle", 1, "dinner"]]);
-    const near = shopsNearDay(trip, 0, planned);
-    expect(near).toHaveLength(1);
-    expect(near[0].near.place.name).toBe("Nagoya Castle");
-    expect(near[0].near.km).toBeLessThan(0.3);
-    expect(shopsNearDay(trip, 1, planned)).toHaveLength(0);
-    expect(placesNear(trip.extras.lists[0].shops[0], planned).map((n) => n.place.name)).toEqual(["Nagoya Castle"]);
+  it("treats lists named after a trip city as food lists", () => {
+    const trip = { title: "T", startDate: null, days: [{ id: "d", city: "Kyoto → Nagoya", hotel: "", notes: "", entries: [] }],
+      extras: { currency: "", travellers: 1, todos: [], lists: [{ id: "a", title: "Nagoya", items: [] }, { id: "b", title: "Packing", items: [] }] } };
     expect(foodLists(trip).map((l) => l.title)).toEqual(["Nagoya"]);
   });
 });

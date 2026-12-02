@@ -1,8 +1,7 @@
 "use client";
 import { useMemo, useRef, useState } from "react";
 import { api } from "@/lib/client/api";
-import { type Day, type Geo, type List, type Shop, baseCity } from "@/lib/itinerary";
-import { NEAR_KM, distanceKm, mealAt, type Meal } from "@/lib/geo";
+import { type Geo, type List, baseCity } from "@/lib/itinerary";
 import { NOT_A_PLACE } from "./lookups";
 import { useTrip, type TripState } from "./context";
 
@@ -13,7 +12,8 @@ export function dayCities(city: string): string[] {
   if (/<->|⇄|↔/.test(c)) return c.split(/\s*(?:<->|⇄|↔)\s*/).map((s) => s.trim()).filter(Boolean).reverse();
   return c.split(/\s*(?:->|→|=>|–>)\s*/).map((s) => s.trim()).filter(Boolean);
 }
-const geoKey = (text: string, city: string) => `${text.trim()}|${city.trim()}`.toLowerCase();
+/** v2: positions found before day-trip / two-city days picked the best-known match get looked up again */
+const geoKey = (text: string, city: string) => `v2|${text.trim()}|${city.trim()}`.toLowerCase();
 /** Located, and still for the same name (a renamed place is located again). */
 export const fresh = (g: Geo | null | undefined, text: string, city: string): g is Geo => !!g && g.q === geoKey(text, city);
 
@@ -40,11 +40,6 @@ function targets(trip: TripState, onlyDays?: number[]): Target[] {
       }
     }
   });
-  for (const l of trip.extras.lists) for (const s of l.shops ?? []) {
-    if (s.geo) continue;
-    const q = [s.name, s.address || s.area].filter(Boolean).join(", ");
-    out.push({ key: `s:${s.id}`, q, city: l.title, alts: [], apply: (t, g) => ({ ...t, extras: { ...t.extras, lists: t.extras.lists.map((x) => (x.id !== l.id ? x : { ...x, shops: (x.shops ?? []).map((y) => (y.id === s.id ? { ...y, geo: g ? { ...g, q: geoKey(s.name, l.title) } : null } : y)) })) } }) });
-  }
   return out;
 }
 
@@ -101,44 +96,8 @@ export function useLocate() {
   return { missing, state, err, run };
 }
 
-/* ------------------------------ food nearby ------------------------------ */
-
-export type PlannedPlace = { name: string; day: number; geo: Geo; meal: Meal | null; time: string };
-
-/** Every located place in the plan, with the meal its visit time suits. */
-export function plannedPlaces(days: Day[]): PlannedPlace[] {
-  const out: PlannedPlace[] = [];
-  days.forEach((d, di) => {
-    const cs = dayCities(d.city);
-    for (const e of d.entries) {
-      if (e.kind !== "activity") continue;
-      const time = e.endTime || e.time;
-      for (const it of e.items) if (it.geo && fresh(it.geo, it.text, cs[0] ?? "")) out.push({ name: it.text.trim(), day: di, geo: it.geo, meal: time ? mealAt(time) : null, time });
-    }
-  });
-  return out;
-}
-
-export type ShopNear = { place: PlannedPlace; km: number };
-/** The planned places near a shop, closest first (within NEAR_KM). */
-export function placesNear(shop: Pick<Shop, "geo">, planned: PlannedPlace[], maxKm = NEAR_KM): ShopNear[] {
-  if (!shop.geo) return [];
-  return planned.map((p) => ({ place: p, km: distanceKm(shop.geo!, p.geo) })).filter((x) => x.km <= maxKm).sort((a, b) => a.km - b.km);
-}
-
 /** Lists that are food lists: named after a city in the trip, or holding shops. */
 export function foodLists(trip: TripState): List[] {
   const cities = new Set(trip.days.flatMap((d) => dayCities(d.city)).map((c) => c.toLowerCase()));
   return trip.extras.lists.filter((l) => (l.shops?.length ?? 0) > 0 || cities.has(l.title.trim().toLowerCase()));
-}
-
-/** Shops (from all food lists) near a day's planned places, closest first. */
-export function shopsNearDay(trip: TripState, dayIndex: number, planned: PlannedPlace[]): { shop: Shop; list: string; near: ShopNear }[] {
-  const today = planned.filter((p) => p.day === dayIndex);
-  const out: { shop: Shop; list: string; near: ShopNear }[] = [];
-  for (const l of foodLists(trip)) for (const s of l.shops ?? []) {
-    const n = placesNear(s, today)[0];
-    if (n) out.push({ shop: s, list: l.title, near: n });
-  }
-  return out.sort((a, b) => a.near.km - b.near.km);
 }

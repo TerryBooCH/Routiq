@@ -1,9 +1,9 @@
 /**
  * Food lists:
- *   suggestFoods: the local / regional foods worth trying in a city, written like the user's own lists
- *                 ("Hitsumabushi (eel rice)"). One AI request per city, remembered for 30 days.
- *   findShops:    1–2 very popular shops for each food, grounded with Wikivoyage's restaurant listings
- *                 (which often carry map positions), then located on the map. Remembered for 14 days.
+ *   suggestFoods: the local / regional foods worth trying in a city, each with a one-line description.
+ *                 One AI request per city, remembered for 30 days.
+ *   findShops:    1–2 very popular shops for each food, grounded with Wikivoyage's restaurant listings.
+ *                 One AI request per city; remembered for 14 days.
  */
 import type { Prisma } from "@prisma/client";
 import { createHash } from "crypto";
@@ -11,7 +11,6 @@ import { db } from "@/lib/db";
 import { log } from "@/lib/log";
 import { uid } from "@/lib/itinerary";
 import { AllKeysFailed, ask } from "@/server/ai";
-import { geocode } from "@/server/geo";
 import { parseArray } from "@/server/prices";
 import { eatListings, matchScore, pageUrl, type Listing } from "@/server/wikivoyage";
 
@@ -32,30 +31,55 @@ export const failure = (e: unknown) => (e instanceof AllKeysFailed ? e.reasons.a
 
 /* ------------------------------- foods ------------------------------- */
 
-const STYLE = `Write each like "Hitsumabushi (eel rice)" or "Miso katsu": the local name, then a short English explanation in brackets when the name isn't self-explanatory.`;
+export type Food = { name: string; desc: string };
+
+const FORMAT = `"name": the dish's usual name (local name; no explanation in brackets). "desc": one short sentence (under 90 characters) saying what it is and why it's worth trying here.`;
+
+function parseFoods(text: string): Food[] {
+  const m = text.match(/\[[\s\S]*\]/);
+  let arr: unknown[] = [];
+  try { arr = m ? JSON.parse(m[0]) : []; } catch { arr = []; }
+  return arr.flatMap((x) => {
+    const o = (typeof x === "object" && x ? x : { name: x }) as { name?: unknown; desc?: unknown };
+    let name = String(o.name ?? "").trim(), desc = String(o.desc ?? "").trim();
+    const br = /^(.+?)\s*\(([^)]+)\)$/.exec(name); // "X (Y)" anyway: split it
+    if (br) { name = br[1].trim(); desc ||= br[2].trim(); }
+    return name && name.length <= 120 ? [{ name, desc: desc.slice(0, 300) }] : [];
+  });
+}
 
 /** Foods to try in `city`, leaving out ones already on the list (compared loosely). */
-export async function suggestFoods(ai: unknown, city: string, existing: string[], count = 10): Promise<string[]> {
-  const key = ["food", "v1", norm(city), String(count)].join("|");
-  let all = await cacheGet<string[]>(key, 30);
+export async function suggestFoods(ai: unknown, city: string, existing: string[], count = 10): Promise<Food[]> {
+  const key = ["food", "v2", norm(city), String(count)].join("|");
+  let all = await cacheGet<Food[]>(key, 30);
   if (!all) {
     const a = await ask(ai, [
       `List the ${count} foods, dishes, snacks, sweets and drinks a visitor should try in ${city} — ones that ${city} (or its region) is known for, or that are hard to find elsewhere.`,
       `Only include a generic national dish if ${city} is especially famous for its own version. Best known first.`,
-      STYLE,
-      `Reply with ONLY a JSON array of strings, no markdown.`,
+      FORMAT,
+      `Reply with ONLY a JSON array, no markdown: [{"name": "...", "desc": "..."}]`,
     ].join("\n"), { otherModels: true, label: "food list" });
-    const m = a.text.match(/\[[\s\S]*\]/);
-    let arr: unknown[] = [];
-    try { arr = m ? JSON.parse(m[0]) : []; } catch { arr = []; }
-    all = arr.map((x) => String(typeof x === "object" && x ? (x as { name?: string }).name ?? "" : x).trim()).filter((x) => x && x.length <= 120).slice(0, 20);
+    all = parseFoods(a.text).slice(0, 20);
     if (all.length) await cachePut(key, all);
   }
   const have = existing.map((e) => norm(e.replace(/\([^)]*\)/g, "")));
   return all.filter((f) => {
-    const n = norm(f.replace(/\([^)]*\)/g, ""));
+    const n = norm(f.name);
     return !have.some((h) => h && (h === n || h.includes(n) || n.includes(h)));
   });
+}
+
+/** Short descriptions for foods already on a list (one request; index-aligned, "" when unsure). */
+export async function describeFoods(ai: unknown, city: string, names: string[]): Promise<string[]> {
+  const a = await ask(ai, [
+    `For each food or drink below (from a list of things to try in ${city}), write one short sentence (under 90 characters) saying what it is. If you don't know it, give an empty string.`,
+    ...names.map((n, i) => `${i + 1}. ${n}`),
+    `Reply with ONLY a JSON array of strings, one per food in the same order.`,
+  ].join("\n"), { otherModels: true, label: "food descriptions" });
+  const m = a.text.match(/\[[\s\S]*\]/);
+  let arr: unknown[] = [];
+  try { arr = m ? JSON.parse(m[0]) : []; } catch { arr = []; }
+  return names.map((_, i) => String((arr[i] as string | undefined) ?? "").trim().slice(0, 300));
 }
 
 /* ------------------------------- shops ------------------------------- */
@@ -65,10 +89,9 @@ export type ShopOut = {
   geo: { lat: number; lng: number; q: string; approx: boolean } | null;
 };
 
-function shopPrompt(city: string, foods: string[], listings: Listing[], near: string[]) {
+function shopPrompt(city: string, foods: string[], listings: Listing[]) {
   return [
     `For each food below, name 1 or 2 of the most popular, well-known places in ${city} to eat it: famous shops, long-running specialists, places locals and guidebooks recommend. Real places only; skip a food rather than guess.`,
-    near.length ? `When a famous shop has several branches, prefer the branch closest to these places the traveller is visiting: ${near.slice(0, 25).join("; ")}.` : "",
     `Foods:`,
     ...foods.map((f, i) => `${i + 1}. ${f}`),
     listings.length ? `Restaurants listed on Wikivoyage for ${city} (use them when they are well known for one of the foods; copy the name exactly):\n${listings.slice(0, 60).map((l) => `- ${l.name}${l.address ? ` — ${l.address}` : ""}${l.content ? ` — ${l.content.slice(0, 140)}` : ""}`).join("\n")}` : "",
@@ -76,17 +99,14 @@ function shopPrompt(city: string, foods: string[], listings: Listing[], near: st
   ].filter(Boolean).join("\n");
 }
 
-/**
- * Popular shops for these foods in `city`. `near` = names of places the traveller visits there (to pick
- * nearby branches). Shops are located on the map (Wikivoyage position, else OpenStreetMap, else approx).
- */
-export async function findShops(ai: unknown, city: string, foods: string[], near: string[]): Promise<ShopOut[]> {
-  const key = ["shops", "v1", norm(city), hash(foods.map(norm).sort().join("|") + "#" + near.map(norm).sort().join("|"))].join("|");
+/** Popular shops for these foods in `city` (no map lookups: one AI request, plus Wikivoyage). */
+export async function findShops(ai: unknown, city: string, foods: string[]): Promise<ShopOut[]> {
+  const key = ["shops", "v2", norm(city), hash(foods.map(norm).sort().join("|"))].join("|");
   const hit = await cacheGet<ShopOut[]>(key, 14);
   if (hit) return hit.map((s) => ({ ...s, id: uid() }));
 
   const listings = await eatListings(city);
-  const a = await ask(ai, shopPrompt(city, foods, listings, near), { otherModels: true, label: "food shops" });
+  const a = await ask(ai, shopPrompt(city, foods, listings), { otherModels: true, label: "food shops" });
   const rows = parseArray(a.text);
   const shops: ShopOut[] = [];
   for (const r of rows) {
@@ -102,13 +122,7 @@ export async function findShops(ai: unknown, city: string, foods: string[], near
     });
   }
 
-  // locate the rest (OpenStreetMap; the AI for unknown ones). Out of time: the app locates them later.
-  const todo = shops.filter((s) => !s.geo);
-  if (todo.length) {
-    const pts = await geocode(todo.map((s) => ({ q: [s.name, s.address || s.area].filter(Boolean).join(", "), city })), ai, { deadlineMs: 35_000 });
-    todo.forEach((s, i) => { const p = pts[i]; if (p) s.geo = { lat: p.lat, lng: p.lng, q: `${s.name}|${city}`.toLowerCase(), approx: !!p.approx }; });
-  }
-  log("info", "food shops found", { city, foods: foods.length, shops: shops.length, fromWikivoyage: shops.filter((s) => s.url).length, located: shops.filter((s) => s.geo).length });
+  log("info", "food shops found", { city, foods: foods.length, shops: shops.length, fromWikivoyage: shops.filter((s) => s.url).length });
   if (shops.length) await cachePut(key, shops);
   return shops;
 }

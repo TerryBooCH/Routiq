@@ -13,7 +13,7 @@ import { distanceKm } from "@/lib/geo";
 import { ask } from "@/server/ai";
 import { parseArray } from "@/server/prices";
 
-export type Point = { lat: number; lng: number; approx?: boolean; label?: string };
+export type Point = { lat: number; lng: number; approx?: boolean; label?: string; importance?: number };
 /** city = where to look first; alts = other cities on that day (e.g. a day trip from Nagoya to Gifu) */
 export type GeoQuery = { q: string; city: string; alts?: string[] };
 
@@ -23,7 +23,7 @@ const PHOTON = () => process.env.PHOTON_URL || "https://photon.komoot.io";
 const FOUND_DAYS = 180, MISSING_DAYS = 7, MAX_KM = 60;
 
 const norm = (s: string) => s.toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-const key = (g: GeoQuery) => ["geo", "v1", norm(g.q), norm(g.city)].join("|");
+const key = (g: GeoQuery) => ["geo", "v2", norm(g.q), norm(g.city), ...(g.alts ?? []).map(norm)].join("|");
 
 /** "Fushimi Inari (go early!) - 2h" -> "Fushimi Inari" */
 export function cleanPlace(s: string): string {
@@ -48,9 +48,10 @@ async function nominatim(q: string, near?: Point): Promise<Point | null> {
   if (near) u.searchParams.set("viewbox", [near.lng - 0.4, near.lat + 0.4, near.lng + 0.4, near.lat - 0.4].join(","));
   const r = await fetch(u.toString(), { headers: { "user-agent": UA, referer: "https://routiq-9i17.onrender.com" }, signal: AbortSignal.timeout(12_000) });
   if (!r.ok) throw new Error(`nominatim ${r.status}`);
-  const j = await r.json() as { lat: string; lon: string; display_name?: string }[];
-  const pts = j.map((x) => ({ lat: Number(x.lat), lng: Number(x.lon), label: x.display_name?.split(",").slice(0, 3).join(",") }));
-  return pts.find((p) => !near || distanceKm(p, near) <= MAX_KM) ?? null;
+  const j = await r.json() as { lat: string; lon: string; display_name?: string; importance?: number }[];
+  const pts = j.map((x) => ({ lat: Number(x.lat), lng: Number(x.lon), label: x.display_name?.split(",").slice(0, 3).join(","), importance: Number(x.importance ?? 0) }));
+  // the best-known match near the city (Nominatim's importance), not just the first
+  return pts.filter((p) => !near || distanceKm(p, near) <= MAX_KM).sort((a, b) => (b.importance ?? 0) - (a.importance ?? 0))[0] ?? null;
 }
 
 async function photon(q: string, near?: Point): Promise<Point | null> {
@@ -89,7 +90,7 @@ async function remember(k: string, p: Point | null) {
 /** The middle of a city (used to keep place results nearby). */
 export async function cityCentre(city: string): Promise<Point | null> {
   if (!city.trim()) return null;
-  const k = key({ q: "", city });
+  const k = ["geo", "v2", "", norm(city)].join("|");
   const hit = (await fromCache([k])).get(k);
   if (hit !== undefined) return hit;
   let p: Point | null = null;
@@ -116,19 +117,27 @@ export async function geocode(qs: GeoQuery[], ai?: unknown, opts: { deadlineMs?:
     const variants = [...new Set([cleanPlace(g.q), g.q.trim()].filter(Boolean))];
     let p: Point | null = null;
     try {
-      for (const city of [...new Set([g.city, ...(g.alts ?? [])].map((c) => c.trim()))].slice(0, 3)) {
+      // a day in two cities ("Osaka → Shiga"): look in each and keep the best-known match
+      const cities = [...new Set([g.city, ...(g.alts ?? [])].map((c) => c.trim()))].slice(0, 3);
+      const found: Point[] = [];
+      for (const city of cities) {
         const cityKey = norm(city);
         if (!centres.has(cityKey)) centres.set(cityKey, await cityCentre(city));
         const near = centres.get(cityKey) ?? undefined;
-        for (const v of variants) { p = await nominatim(city ? `${v}, ${city}` : v, near); if (p) break; }
-        if (!p) for (const v of variants) { p = await photon(city ? `${v} ${city}` : v, near); if (p) break; }
-        if (p || Date.now() > deadline) break;
+        for (const v of variants) { const x = await nominatim(city ? `${v}, ${city}` : v, near); if (x) { found.push(x); break; } }
+        if (Date.now() > deadline) break;
+      }
+      p = found.sort((a, b) => (b.importance ?? 0) - (a.importance ?? 0))[0] ?? null;
+      if (!p) for (const city of cities) {
+        const near = centres.get(norm(city)) ?? undefined;
+        for (const v of variants) { p = await photon(city ? `${v} ${city}` : v, near); if (p) break; }
+        if (p) break;
       }
     } catch (e) {
       log("warn", "geocode failed", { q: g.q, err: String(e) });
       continue; // network trouble: not remembered, try again later
     }
-    if (p) { out[i] = p; await remember(keys[i], p); } else missing.push(i);
+    if (p) { const { importance: _i, ...pt } = p; void _i; out[i] = pt; await remember(keys[i], pt); } else missing.push(i);
   }
 
   // what OpenStreetMap doesn't know: ask the AI once for all of them (approximate)

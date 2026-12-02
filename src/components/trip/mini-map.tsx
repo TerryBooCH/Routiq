@@ -103,6 +103,17 @@ export function MiniMap({ pins, className, interactive = true, route = true, onR
         if (!map.current) {
           map.current = m;
           if (interactive) m.addControl(new ml.NavigationControl({ showCompass: false }), "top-right");
+          // if the recoloured style is ever rejected, fall back to OpenFreeMap's own style
+          let fellBack = false;
+          m.on("error", (ev) => {
+            const msg = (ev as unknown as { error?: { message?: string } }).error?.message ?? "";
+            if (!m.isStyleLoaded() && !fellBack) { fellBack = true; m.setStyle(STYLE_URL); }
+            else if (msg && !/tile|abort|404/i.test(msg)) setErr(msg);
+          });
+          // the box can be laid out after the map is made (dynamic import, tabs): keep the canvas in step
+          const ro = new ResizeObserver(() => m.resize());
+          ro.observe(box.current);
+          m.once("remove", () => ro.disconnect());
         }
 
         // order of visits: dashed blue line through the numbered places
@@ -147,7 +158,8 @@ export function MiniMap({ pins, className, interactive = true, route = true, onR
   if (!pins.length) return null;
   return (
     <div className={cn("relative overflow-hidden rounded-xl border border-line bg-[#f5f3f0]", className)}>
-      <div ref={box} className="absolute inset-0" />
+      {/* inline size: maplibre's CSS gives .maplibregl-map position:relative, which would beat a class and collapse the map */}
+      <div ref={box} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, width: "100%", height: "100%" }} />
       {err && <div className="absolute inset-0 grid place-items-center p-4 text-center text-xs text-muted">Map couldn&apos;t load ({err}).</div>}
     </div>
   );

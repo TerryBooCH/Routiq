@@ -20,12 +20,12 @@ import { ShareDialog } from "./share";
 
 type SaveState = "saved" | "dirty" | "saving" | "error";
 type Tab = "itinerary" | "transport" | "costs" | "todo" | "lists";
-const TABS: { id: Tab; label: string; icon: typeof CalendarDays }[] = [
-  { id: "itinerary", label: "Day by day", icon: CalendarDays },
-  { id: "transport", label: "Getting around", icon: TrainFront },
-  { id: "costs", label: "Costs", icon: Wallet },
-  { id: "todo", label: "To-do", icon: ListChecks },
-  { id: "lists", label: "Food & lists", icon: UtensilsCrossed },
+const TABS: { id: Tab; label: string; short: string; icon: typeof CalendarDays }[] = [
+  { id: "itinerary", label: "Itinerary", short: "Plan", icon: CalendarDays },
+  { id: "transport", label: "Getting around", short: "Transport", icon: TrainFront },
+  { id: "costs", label: "Costs", short: "Costs", icon: Wallet },
+  { id: "todo", label: "To-do", short: "To-do", icon: ListChecks },
+  { id: "lists", label: "Food & lists", short: "Food", icon: UtensilsCrossed },
 ];
 
 export function TripEditor({ id, initial, initialTab, initialUpdatedAt, fareLookup = false, shareToken = null }: { id: string; initial: TripState; initialTab: Tab; initialUpdatedAt: string; fareLookup?: boolean; shareToken?: string | null }) {
@@ -278,14 +278,20 @@ export function TripEditor({ id, initial, initialTab, initialUpdatedAt, fareLook
 
         {/* tabs */}
         <div className="no-print sticky top-14 z-20 -mx-5 mt-4 border-b border-line bg-bg/90 px-5 backdrop-blur sm:-mx-6 sm:px-6 md:top-0">
-          <div role="tablist" aria-label="Trip sections" className="flex gap-1 overflow-x-auto">
+          <div role="tablist" aria-label="Trip sections" className="grid grid-cols-5 lg:flex lg:gap-1">
             {TABS.map((t) => {
               const badge = t.id === "transport" ? (legs.length ? String(legs.length) : "") : t.id === "todo" ? (openTodos ? String(openTodos) : "") : t.id === "lists" ? (trip.extras.lists.length ? String(trip.extras.lists.length) : "") : "";
               return (
                 <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
-                  className={cn("relative inline-flex h-12 shrink-0 items-center gap-2 px-3.5 text-[14px] sm:text-[15px] font-semibold transition", tab === t.id ? "text-ink" : "text-muted hover:text-ink")}>
-                  <t.icon className={cn("size-[18px]", tab === t.id && "text-accent")} />{t.label}
-                  {badge && <span className="text-xs font-semibold text-muted">{badge}</span>}
+                  aria-label={t.label}
+                  className={cn("relative flex min-w-0 flex-col items-center justify-center gap-0.5 py-1.5 text-[11px] font-semibold transition lg:h-12 lg:flex-row lg:gap-2 lg:px-3.5 lg:py-0 lg:text-[15px]", tab === t.id ? "text-ink" : "text-muted hover:text-ink")}>
+                  <span className="relative">
+                    <t.icon className={cn("size-[18px]", tab === t.id && "text-accent")} />
+                    {badge && <span className="absolute -right-3 -top-1.5 rounded-full bg-surface2 px-1 text-[10px] font-bold leading-4 text-muted lg:hidden">{badge}</span>}
+                  </span>
+                  <span className="max-w-full truncate lg:hidden">{t.short}</span>
+                  <span className="hidden lg:inline">{t.label}</span>
+                  {badge && <span className="hidden text-xs font-semibold text-muted lg:inline">{badge}</span>}
                   {tab === t.id && <span className="absolute inset-x-2 -bottom-px h-[3px] rounded-full bg-accent" />}
                 </button>
               );

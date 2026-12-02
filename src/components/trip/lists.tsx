@@ -1,12 +1,11 @@
 "use client";
-import { useMemo, useState } from "react";
-import { Loader2, MapPin, Plus, Sparkles, Store, Trash2, UtensilsCrossed, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronDown, Loader2, Plus, Sparkles, Store, Trash2, UtensilsCrossed, X } from "lucide-react";
 import { api, cn } from "@/lib/client/api";
-import { type List, type Shop, dayDate, fmtDay, mapsSearch, uid } from "@/lib/itinerary";
-import { fmtNear } from "@/lib/geo";
+import { type List, type Shop, mapsSearch, uid } from "@/lib/itinerary";
 import { Check, IconBtn, cell } from "@/components/fields";
 import { useTrip } from "./context";
-import { dayCities, foodLists, placesNear, plannedPlaces, shopsNearDay, useLocate, type PlannedPlace } from "./places";
+import { dayCities, foodLists } from "./places";
 
 const norm = (s: string) => s.toLowerCase().replace(/\([^)]*\)/g, " ").normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const sameFood = (a: string, b: string) => { const x = norm(a), y = norm(b); return !!x && !!y && (x === y || x.includes(y) || y.includes(x)); };
@@ -16,9 +15,16 @@ export function ListsTab() {
   const lists = trip.extras.lists;
   const cities = useMemo(() => [...new Map(trip.days.flatMap((d) => dayCities(d.city)).map((c) => [c.toLowerCase(), c])).values()], [trip.days]);
   const missing = cities.filter((c) => !lists.some((l) => l.title.trim().toLowerCase() === c.toLowerCase()));
-  const planned = useMemo(() => plannedPlaces(trip.days), [trip.days]);
   const food = useMemo(() => new Set(foodLists(trip).map((l) => l.id)), [trip]);
-  const locate = useLocate();
+  // food items written "Name (what it is)": split into the name and its description, once
+  useEffect(() => {
+    const split = (t: string) => /^(.{2,}?)\s*\(([^()]{2,})\)\s*$/.exec(t.trim());
+    if (!lists.some((l) => food.has(l.id) && l.items.some((i) => !i.desc && split(i.text)))) return;
+    setExtras((x) => ({ ...x, lists: x.lists.map((l) => (!food.has(l.id) ? l : { ...l, items: l.items.map((i) => {
+      const m = !i.desc && split(i.text);
+      return m ? { ...i, text: m[1].trim(), desc: m[2].trim() } : i;
+    }) })) }));
+  }, [food]); // eslint-disable-line react-hooks/exhaustive-deps
   const [panel, setPanel] = useState<"foods" | "shops" | null>(null);
 
   const setList = (id: string, fn: (l: List) => List) => setExtras((x) => ({ ...x, lists: x.lists.map((l) => (l.id === id ? fn(l) : l)) }));
@@ -36,24 +42,32 @@ export function ListsTab() {
   /** Add suggested foods to a city's list (making the list if there isn't one). */
   const generateFoods = async (city: string) => {
     const existing = lists.find((l) => l.title.trim().toLowerCase() === city.toLowerCase());
-    const r = await api<{ foods: string[] }>("/api/food/foods", { method: "POST", body: { city, existing: existing?.items.map((i) => i.text).filter(Boolean) ?? [] } });
+    const r = await api<{ foods: { name: string; desc: string }[] }>("/api/food/foods", { method: "POST", body: { city, existing: existing?.items.map((i) => i.text).filter(Boolean) ?? [] } });
     if (!r.foods.length) return 0;
     setExtras((x) => {
       const l = x.lists.find((y) => y.title.trim().toLowerCase() === city.toLowerCase());
-      const fresh = r.foods.filter((f) => !l?.items.some((i) => sameFood(i.text, f))).map((text) => ({ id: uid(), text, done: false }));
+      const fresh = r.foods.filter((f) => !l?.items.some((i) => sameFood(i.text, f.name))).map((f) => ({ id: uid(), text: f.name, desc: f.desc, done: false }));
       if (!l) return { ...x, lists: [...x.lists, { id: uid(), title: city, items: fresh, shops: [] }] };
       return { ...x, lists: x.lists.map((y) => (y.id === l.id ? { ...y, items: [...y.items.filter((i) => i.text.trim()), ...fresh] } : y)) };
     });
     return r.foods.length;
   };
 
+  /** Fill in descriptions for a list's foods that don't have one. */
+  const describe = async (l: List) => {
+    const todo = l.items.filter((i) => i.text.trim() && !i.desc?.trim()).slice(0, 40);
+    if (!todo.length) return 0;
+    const r = await api<{ descs: string[] }>("/api/food/describe", { method: "POST", body: { city: l.title.trim(), foods: todo.map((i) => i.text.trim()) } });
+    const byId = new Map(todo.map((i, n) => [i.id, r.descs[n] ?? ""]));
+    setList(l.id, (x) => ({ ...x, items: x.items.map((i) => (byId.get(i.id) && !i.desc?.trim() ? { ...i, desc: byId.get(i.id) } : i)) }));
+    return [...byId.values()].filter(Boolean).length;
+  };
+
   /** Find popular shops for a city's foods and add them to its list. */
   const generateShops = async (l: List) => {
     const city = l.title.trim();
     const foods = l.items.map((i) => i.text.trim()).filter(Boolean).slice(0, 30);
-    const near = [...new Set(trip.days.flatMap((d) => (dayCities(d.city).some((c) => c.toLowerCase() === city.toLowerCase())
-      ? d.entries.flatMap((e) => (e.kind === "activity" ? e.items.map((i) => i.text.trim()).filter(Boolean) : [])) : [])))];
-    const r = await api<{ shops: Shop[] }>("/api/food/shops", { method: "POST", body: { city, foods, near } });
+    const r = await api<{ shops: Shop[] }>("/api/food/shops", { method: "POST", body: { city, foods } });
     setList(l.id, (x) => {
       const have = x.shops ?? [];
       const add = r.shops.filter((s) => !have.some((h) => norm(h.name) === norm(s.name))).map((s) => ({ ...s, done: false }));
@@ -67,7 +81,7 @@ export function ListsTab() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-lg">Food &amp; lists</h2>
-          <p className="text-sm text-muted">What to eat in each city, where the famous shops are and which are near your plans. Also things to buy and pack.</p>
+          <p className="text-sm text-muted">What to eat in each city and the famous places to eat it. Also things to buy and pack.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           {fareLookup && cities.length > 0 && (
@@ -97,24 +111,21 @@ export function ListsTab() {
       {panel === "shops" && (
         <CityRun
           title="Find popular shops"
-          hint="For each food on the city's list: 1–2 of the best-known places to eat it, with branches near your plans where there's a choice. Takes up to a minute per city."
+          hint="For each food on the city's list: 1–2 of the best-known places to eat it. One AI request per city."
           cities={lists.filter((l) => food.has(l.id) && l.items.some((i) => i.text.trim())).map((l) => l.title.trim())}
           preselect={(c) => !(lists.find((x) => x.title.trim() === c)?.shops?.length)}
           action="Find shops"
           empty="Make a food list first (one per city, named after the city)."
           run={async (c) => { const l = lists.find((x) => x.title.trim() === c); if (!l) return "no list"; const n = await generateShops(l); return `${n} shop${n === 1 ? "" : "s"}`; }}
-          after={() => void locate.run()}
           onClose={() => setPanel(null)}
         />
       )}
-
-      <NearYourPlans planned={planned} locate={locate} />
 
       {lists.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-line bg-surface p-10 text-center text-sm text-muted">No lists yet.</div>
       ) : (
         <div className="columns-1 gap-4 sm:columns-2 xl:columns-3 [&>*]:mb-4">
-          {lists.map((l) => <ListCard key={l.id} l={l} isFood={food.has(l.id)} planned={planned} setList={setList} removeList={removeList} suggest={fareLookup && food.has(l.id) ? () => generateFoods(l.title.trim()) : undefined} />)}
+          {lists.map((l) => <ListCard key={l.id} l={l} isFood={food.has(l.id)} setList={setList} removeList={removeList} suggest={fareLookup && food.has(l.id) ? () => generateFoods(l.title.trim()) : undefined} describe={fareLookup && food.has(l.id) ? describe : undefined} />)}
         </div>
       )}
     </div>
@@ -171,50 +182,16 @@ function CityRun({ title, hint, cities, preselect, action, run, after, onClose, 
   );
 }
 
-/** By day: famous food shops near the places you're visiting, and which meal they suit. */
-function NearYourPlans({ planned, locate }: { planned: PlannedPlace[]; locate: ReturnType<typeof useLocate> }) {
-  const { trip } = useTrip();
-  const shops = trip.extras.lists.flatMap((l) => l.shops ?? []);
-  if (!shops.length) return null;
-  const days = trip.days.map((d, i) => ({ d, i, near: shopsNearDay(trip, i, planned) })).filter((x) => x.near.length);
-  const unlocated = locate.missing.length;
-  return (
-    <section className="rounded-2xl border border-line bg-surface p-4 shadow-card">
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        <h3 className="flex items-center gap-1.5 font-semibold"><UtensilsCrossed className="size-4 text-[#f29900]" />Popular food near your plans</h3>
-        {locate.state ? <span className="text-xs text-muted"><Loader2 className="mr-1 inline size-3 animate-spin" />Putting places on the map… {locate.state.done} of {locate.state.of}</span>
-          : unlocated > 0 && <button onClick={() => void locate.run()} className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline"><MapPin className="size-3.5" />Locate {unlocated} place{unlocated === 1 ? "" : "s"} to check what&apos;s near</button>}
-      </div>
-      {days.length === 0 ? (
-        <p className="text-sm text-muted">{planned.length ? "None of the shops are within a 20-minute walk of your planned places." : "Your places aren't on the map yet."}</p>
-      ) : (
-        <ul className="space-y-2.5">
-          {days.map(({ d, i, near }) => (
-            <li key={d.id} className="text-sm">
-              <div className="text-xs font-bold text-muted">Day {i + 1} · {fmtDay(dayDate(trip.startDate, i), { weekday: "short", day: "numeric", month: "short" })} · {d.city}</div>
-              <ul className="mt-0.5 space-y-0.5">
-                {near.slice(0, 5).map(({ shop, near: n }) => (
-                  <li key={shop.id}>
-                    <a href={mapsSearch([shop.name, shop.address || shop.area].filter(Boolean).join(", "))} target="_blank" rel="noreferrer" className="font-semibold hover:underline">{shop.name}</a>
-                    <span className="text-muted"> ({shop.food}) · {fmtNear(n.km)} from {n.place.name}</span>
-                    {n.place.meal && <span className="ml-1 rounded-full bg-[#f29900]/15 px-2 py-0.5 text-[11px] font-bold text-[#b06f00]">{n.place.meal}</span>}
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function ListCard({ l, isFood, planned, setList, removeList, suggest }: {
-  l: List; isFood: boolean; planned: PlannedPlace[];
-  setList: (id: string, fn: (l: List) => List) => void; removeList: (l: List) => void; suggest?: () => Promise<number>;
+function ListCard({ l, isFood, setList, removeList, suggest, describe }: {
+  l: List; isFood: boolean;
+  setList: (id: string, fn: (l: List) => List) => void; removeList: (l: List) => void; suggest?: () => Promise<number>; describe?: (l: List) => Promise<number>;
 }) {
   const { focus, withUndo } = useTrip();
   const [suggesting, setSuggesting] = useState<string | null>(null);
+  const [describing, setDescribing] = useState<string | null>(null);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const toggle = (id: string) => setOpen((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const undescribed = l.items.filter((i) => i.text.trim() && !i.desc?.trim()).length;
   const done = l.items.filter((i) => i.done && i.text.trim()).length;
   const total = l.items.filter((i) => i.text.trim()).length;
   const shops = l.shops ?? [];
@@ -252,11 +229,22 @@ function ListCard({ l, isFood, planned, setList, removeList, suggest }: {
                   }
                 }}
                 className={cn(cell, "flex-1 text-sm", it.done && "text-muted line-through")} />
+              {isFood && it.text.trim() && (
+                <button onClick={() => toggle(it.id)} aria-expanded={open.has(it.id)} aria-label={open.has(it.id) ? "Hide description" : "Show description"}
+                  className={cn("grid size-6 shrink-0 place-items-center rounded-md text-muted hover:bg-surface2 hover:text-ink", !it.desc?.trim() && !open.has(it.id) && "opacity-40")}>
+                  <ChevronDown className={cn("size-3.5 transition", open.has(it.id) && "rotate-180")} />
+                </button>
+              )}
               <IconBtn label="Remove item" onClick={() => { if (it.text.trim()) withUndo(`“${it.text.trim()}”`); setList(l.id, (x) => ({ ...x, items: x.items.filter((y) => y.id !== it.id) })); }} className="opacity-0 group-hover/li:opacity-100 focus:opacity-100"><X className="size-3.5" /></IconBtn>
             </div>
+            {isFood && open.has(it.id) && (
+              <textarea value={it.desc ?? ""} rows={2} maxLength={400} placeholder="What it is (short description)" aria-label={`Description of ${it.text}`}
+                onChange={(e) => setList(l.id, (x) => ({ ...x, items: x.items.map((y) => (y.id === it.id ? { ...y, desc: e.target.value } : y)) }))}
+                className="mb-1 ml-7 block w-[calc(100%-1.75rem)] resize-none rounded-lg border border-line bg-surface2/50 px-2 py-1 text-xs leading-snug text-muted focus:border-accent focus:text-ink focus:outline-none" />
+            )}
             {isFood && it.text.trim() && shopsFor(it.text).length > 0 && (
               <ul className="mb-1 ml-7 space-y-0.5 border-l-2 border-[#f29900]/30 pl-2">
-                {shopsFor(it.text).map((s) => <ShopRow key={s.id} s={s} planned={planned} onTick={(v) => tickShop(s, v)} onRemove={() => removeShop(s)} />)}
+                {shopsFor(it.text).map((s) => <ShopRow key={s.id} s={s} onTick={(v) => tickShop(s, v)} onRemove={() => removeShop(s)} />)}
               </ul>
             )}
           </li>
@@ -273,20 +261,27 @@ function ListCard({ l, isFood, planned, setList, removeList, suggest }: {
             {suggesting === "…" ? <Loader2 className="size-3 animate-spin" /> : <Sparkles className="size-3" />}{suggesting && suggesting !== "…" ? suggesting : "Suggest foods"}
           </button>
         )}
+        {describe && undescribed > 0 && (
+          <button disabled={describing === "…"} onClick={async () => {
+            setDescribing("…");
+            try { const n = await describe(l); setDescribing(`Described ${n}`); } catch (e) { setDescribing(e instanceof Error ? e.message : "Failed"); }
+            setTimeout(() => setDescribing(null), 5000);
+          }} className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted hover:bg-surface2 hover:text-ink">
+            {describing === "…" ? <Loader2 className="size-3 animate-spin" /> : <Sparkles className="size-3" />}{describing && describing !== "…" ? describing : `Add descriptions (${undescribed})`}
+          </button>
+        )}
       </div>
       {other.length > 0 && (
         <div className="mt-2">
           <div className="text-xs font-bold text-muted">More shops</div>
-          <ul className="space-y-0.5">{other.map((s) => <ShopRow key={s.id} s={s} planned={planned} onTick={(v) => tickShop(s, v)} onRemove={() => removeShop(s)} showFood />)}</ul>
+          <ul className="space-y-0.5">{other.map((s) => <ShopRow key={s.id} s={s} onTick={(v) => tickShop(s, v)} onRemove={() => removeShop(s)} showFood />)}</ul>
         </div>
       )}
     </section>
   );
 }
 
-function ShopRow({ s, planned, onTick, onRemove, showFood }: { s: Shop; planned: PlannedPlace[]; onTick: (v: boolean) => void; onRemove: () => void; showFood?: boolean }) {
-  const { trip } = useTrip();
-  const near = placesNear(s, planned)[0];
+function ShopRow({ s, onTick, onRemove, showFood }: { s: Shop; onTick: (v: boolean) => void; onRemove: () => void; showFood?: boolean }) {
   const tip = [s.address, s.hours && `Open ${s.hours}`, s.note].filter(Boolean).join("\n");
   return (
     <li className="group/shop flex items-start gap-1.5 text-xs leading-snug">
@@ -297,12 +292,6 @@ function ShopRow({ s, planned, onTick, onRemove, showFood }: { s: Shop; planned:
         {s.area && <span className="text-muted"> · {s.area}</span>}
         {s.price && <span className="text-muted"> · {s.price}</span>}
         {s.note && <span className="block text-muted">{s.note}</span>}
-        {near ? (
-          <span className="block font-semibold text-sage">
-            {fmtNear(near.km)} from {near.place.name} · Day {near.place.day + 1}{fmtDay(dayDate(trip.startDate, near.place.day), { day: "numeric", month: "short" }) && ` (${fmtDay(dayDate(trip.startDate, near.place.day), { day: "numeric", month: "short" })})`}
-            {near.place.meal && <> · {near.place.meal}</>}
-          </span>
-        ) : s.geo && planned.length ? <span className="block text-muted">Not near your planned places</span> : null}
       </span>
       <button onClick={onRemove} aria-label={`Remove ${s.name}`} className="opacity-0 text-muted hover:text-bad group-hover/shop:opacity-100 focus:opacity-100"><X className="size-3" /></button>
     </li>

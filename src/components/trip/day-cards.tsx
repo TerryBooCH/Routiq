@@ -1,15 +1,14 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { BedDouble, Expand, ExternalLink, Loader2, MapPin as MapPinIcon, Pencil, TriangleAlert, UtensilsCrossed, X } from "lucide-react";
+import { BedDouble, Expand, ExternalLink, Loader2, MapPin as MapPinIcon, Pencil, TriangleAlert, X } from "lucide-react";
 import { cn } from "@/lib/client/api";
 import {
   type Day, MODE_LABEL, travelArrive, baseCity, closedOn, dayDate, fmtDay, fmtDuration, fmtMoney, fmtTime, mapsDayRoute, mapsSearch, travelMinutes,
 } from "@/lib/itinerary";
-import { fmtNear } from "@/lib/geo";
 import { useTrip } from "./context";
 import { ModeIcon } from "@/components/mode-icon";
-import { dayCities, fresh, plannedPlaces, shopsNearDay, useLocate } from "./places";
+import { dayCities, fresh, useLocate } from "./places";
 import type { MapPin } from "./mini-map";
 
 const MiniMap = dynamic(() => import("./mini-map").then((m) => m.MiniMap), { ssr: false, loading: () => <div className="h-full w-full animate-pulse rounded-xl bg-surface2" /> });
@@ -25,7 +24,6 @@ export function DayCards({ onEdit }: { onEdit: (day: number) => void }) {
     asked.current = true;
     void loc.run();
   }, [loc.missing.length]); // eslint-disable-line react-hooks/exhaustive-deps
-  const planned = useMemo(() => plannedPlaces(trip.days), [trip.days]);
 
   return (
     <div className="space-y-4">
@@ -38,12 +36,12 @@ export function DayCards({ onEdit }: { onEdit: (day: number) => void }) {
           )}
         </div>
       )}
-      {trip.days.map((d, i) => <DayCard key={d.id} d={d} i={i} planned={planned} onEdit={() => onEdit(i)} />)}
+      {trip.days.map((d, i) => <DayCard key={d.id} d={d} i={i} onEdit={() => onEdit(i)} />)}
     </div>
   );
 }
 
-function DayCard({ d, i, planned, onEdit }: { d: Day; i: number; planned: ReturnType<typeof plannedPlaces>; onEdit: () => void }) {
+function DayCard({ d, i, onEdit }: { d: Day; i: number; onEdit: () => void }) {
   const { trip, fmt, cur } = useTrip();
   const [big, setBig] = useState(false);
   const date = dayDate(trip.startDate, i);
@@ -60,8 +58,6 @@ function DayCard({ d, i, planned, onEdit }: { d: Day; i: number; planned: Return
     }
   }
   if (d.hotelGeo && fresh(d.hotelGeo, d.hotel, hotelCity)) pins.push({ lat: d.hotelGeo.lat, lng: d.hotelGeo.lng, kind: "hotel", label: d.hotel, sub: "Hotel", approx: d.hotelGeo.approx });
-  const food = shopsNearDay(trip, i, planned).slice(0, 6);
-  for (const f of food) if (f.shop.geo) pins.push({ lat: f.shop.geo.lat, lng: f.shop.geo.lng, kind: "food", label: f.shop.name, sub: `${f.shop.food} · ${fmtNear(f.near.km)} from ${f.near.place.name}`, approx: f.shop.geo.approx });
   const route = mapsDayRoute(d);
   const travelMins = d.entries.reduce((n, e) => n + (e.kind === "travel" ? travelMinutes(e) ?? 0 : 0), 0);
 
@@ -136,20 +132,6 @@ function DayCard({ d, i, planned, onEdit }: { d: Day; i: number; planned: Return
             </div>
           ) : (
             <div className="grid h-40 place-items-center rounded-xl border border-dashed border-line text-center text-xs text-muted">No places on the map for this day yet.</div>
-          )}
-          {food.length > 0 && (
-            <div>
-              <div className="mb-1 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-muted"><UtensilsCrossed className="size-3.5 text-[#f29900]" />Popular food nearby</div>
-              <ul className="space-y-1.5">
-                {food.map(({ shop, near }) => (
-                  <li key={shop.id} className="text-sm leading-snug">
-                    <a href={mapsSearch([shop.name, shop.address || shop.area].filter(Boolean).join(", "), near.place.name ? city : "")} target="_blank" rel="noreferrer" className="font-semibold hover:underline">{shop.name}</a>
-                    <span className="text-muted"> · {shop.food}</span>
-                    <span className="block text-xs text-muted">{fmtNear(near.km)} from {near.place.name}{near.place.meal && <> · good for <b className="font-semibold text-ink">{near.place.meal}</b></>}{shop.price && ` · ${shop.price}`}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
           )}
         </div>
       </div>

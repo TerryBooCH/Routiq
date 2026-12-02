@@ -24,14 +24,10 @@ import { FlightsSection } from "./flights";
 
 export function ItineraryTab() {
   const { trip, setDays, focus, goToDay } = useTrip();
-  const { days, startDate } = trip;
+  const { days } = trip;
   const [view, setViewState] = useState<"table" | "days">("table");
   useEffect(() => { try { if (localStorage.getItem("routiq:itineraryView") === "days") setViewState("days"); } catch { /* ignore */ } }, []);
   const setView = (v: "table" | "days") => { setViewState(v); try { localStorage.setItem("routiq:itineraryView", v); } catch { /* ignore */ } };
-  const jump = (i: number) => {
-    if (view === "days") document.getElementById(`card-day-${i + 1}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-    else goToDay(i);
-  };
   const addDay = (after = days.length - 1) => setDays((ds) => {
     const prev = ds[after];
     const atEnd = after === ds.length - 1;
@@ -45,21 +41,6 @@ export function ItineraryTab() {
 
   return (
     <div>
-      {/* jump between days */}
-      {days.length > 3 && (
-        <div className="no-print sticky top-[6.25rem] z-10 -mx-5 mb-3 overflow-x-auto bg-bg/90 px-5 py-2 backdrop-blur sm:-mx-6 sm:px-6 md:top-11">
-          <div className="flex gap-1.5">
-            {days.map((d, i) => (
-              <button key={d.id} onClick={() => jump(i)}
-                className="shrink-0 rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium hover:border-accent hover:text-accent">
-                {fmtDay(dayDate(startDate, i), { day: "numeric", month: "short" }) || `Day ${i + 1}`}
-                {d.city && <span className="ml-1 font-normal text-muted">{baseCity(d.city)}</span>}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
       <div className="no-print mb-3 flex flex-wrap items-start justify-between gap-2">
         <div className="inline-flex rounded-xl border border-line bg-surface2/60 p-1" role="radiogroup" aria-label="How to show the itinerary">
           {([["table", "Table", Table2], ["days", "Day by day", LayoutList]] as const).map(([v, label, Icon]) => (
