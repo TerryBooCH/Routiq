@@ -1,7 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Route } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { api } from "@/lib/client/api";
 
 const input = "h-11 w-full rounded-xl border border-line bg-surface px-3.5 text-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20";
@@ -30,7 +30,8 @@ export default function LoginPage() {
   return (
     <main className="flex min-h-dvh items-center justify-center p-6">
       <form onSubmit={submit} className="page-enter w-full max-w-sm space-y-5">
-        <div className="flex items-center gap-2 text-xl font-display"><Route className="size-6 text-accent" />Routiq</div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <div className="flex items-center gap-2.5 text-2xl font-bold font-display"><img src="/icons/icon.svg" alt="" className="size-9 rounded-lg" />Routiq</div>
         <div>
           <h1 className="text-3xl">{mode === "login" ? "Welcome back" : "Create your account"}</h1>
           <p className="mt-1 text-sm text-muted">{mode === "login" ? "Sign in to plan your trips." : "Plan trips day by day, hour by hour."}</p>

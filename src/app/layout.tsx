@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "Routiq", statusBarStyle: "default" },
 };
 export const viewport: Viewport = {
-  themeColor: [{ media: "(prefers-color-scheme: light)", color: "#f6f6f3" }, { media: "(prefers-color-scheme: dark)", color: "#0a0f16" }],
+  themeColor: [{ media: "(prefers-color-scheme: light)", color: "#f3f5f8" }, { media: "(prefers-color-scheme: dark)", color: "#0e1326" }],
   width: "device-width", initialScale: 1, maximumScale: 1, viewportFit: "cover", // max 1: stops iPhone zooming into small inputs (pinch zoom still works)
 };
 

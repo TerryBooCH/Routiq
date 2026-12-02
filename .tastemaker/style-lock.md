@@ -1,32 +1,35 @@
 # Routiq style lock
 
-Mood: warm / homey ("travel journal on a linen table"). App shell, not a marketing page.
+Mood: "Timetable" — Japanese rail timetables and station signs. App shell, not a marketing page.
+The plan table stays the core (left: the day & where you sleep, right: hour by hour).
+Replaces the earlier warm "travel journal on linen" look (cream / Fraunces / terracotta), Dec 2026.
 
-## Color contract (light / dark), checked with tastemaker check_contrast.py
+## Color contract (light / dark), contrast-checked (WCAG)
 | role | light | dark |
 |---|---|---|
-| bg | #f7f1e8 | #1b1511 |
-| surface | #fffcf7 | #241d17 |
-| surface-2 | #f1e8dc | #2e251e |
-| ink | #2b2118 | #f3e9dd |
-| muted | #75665a | #b3a291 |
-| line | #e3d7c6 | #3a2f26 |
-| accent (terracotta) | #a34b25 / ink #fff | #e0874f / ink #1b1511 |
-| sage (travel) | #47704f / ink #fff | #8db596 / ink #1b1511 |
-| good / warn / bad | #3f7a4e / #a8620a / #b03a2e | #8db596 / #e7a94a / #ef8a7a |
+| bg (platform paper) | #f3f5f8 | #0e1326 |
+| surface | #ffffff | #151c33 |
+| surface-2 | #e9edf3 | #1d2541 |
+| ink (indigo) | #17203b | #e8ecf6 |
+| muted | #556079 | #9aa4bf |
+| line | #d5dce6 | #283152 |
+| accent (indigo) | #2b44a8 / ink #fff | #93a6ff / ink #0e1326 |
+| sage (rides, line green) | #0c7a53 / ink #fff | #5cc99a / ink #0e1326 |
+| sign (station-sign yellow) | #f6c744 / ink #17203b | #f2c440 / ink #17203b |
+| rail (the line itself) | #c9d1de | #34406a |
+| good / warn / bad | #0c7a53 / #9a5400 / #c0302b | #5cc99a / #f0b24f / #ff8a80 |
 
-Text-safe (>=4.5): ink, muted, accent, sage, good, warn, bad on bg, surface and surface-2; accent-ink on accent; sage-ink on sage.
-Decorative only: line on anything.
+Text-safe (>=4.5): ink, muted, accent, sage, good, warn, bad on bg, surface and surface-2; accent-ink on accent; sign-ink on sign.
+Decorative only: line, rail.
 
 ## Type
-Headings: Fraunces Variable (SOFT 100, WONK 0), weight 600. Body/UI: Nunito Variable, 15.5px base.
-No uppercase tracked labels; sentence-case small bold labels instead.
+Barlow (body/UI, tabular figures) + Barlow Condensed (headings, day numbers, times, city names). No all-caps labels.
 
-## Shape & motion
-Radius 12-24px, warm brown low shadows. Motion: short page rise only; reduced-motion handled globally in globals.css.
+## Signature (spend boldness here, keep the rest quiet)
+- Itinerary drawn as a rail line: stops = station markers on a vertical rail, rides = thick line-green stretches.
+- Each day is a yellow station-sign plate ("Day 3").
+- Cities of a trip = horizontal station strip (`components/rail-strip.tsx`) in the trip header and Home.
+- Yellow only for signs (day plates, date tiles, active nav marker). Not for buttons.
 
-## Language
-Plain, friendly words: "Day by day", "Getting around", "Add a stop", "Add a place", "Not booked yet", "Things to sort out". No em dashes in UI copy.
-
-## Icons
-lucide-react only (travel modes via components/mode-icon.tsx). Emoji only in exported Google Docs text.
+## Shape
+Radii tightened in @theme: lg 7px, xl 9px, 2xl 12px, 3xl 16px. Flat shadow (1px line + soft drop).

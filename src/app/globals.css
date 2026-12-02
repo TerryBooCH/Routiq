@@ -1,48 +1,60 @@
 @import "tailwindcss";
-@import "@fontsource-variable/fraunces/full.css";
-@import "@fontsource-variable/nunito";
+@import "@fontsource/barlow/400.css";
+@import "@fontsource/barlow/400-italic.css";
+@import "@fontsource/barlow/500.css";
+@import "@fontsource/barlow/600.css";
+@import "@fontsource/barlow/700.css";
+@import "@fontsource/barlow-condensed/500.css";
+@import "@fontsource/barlow-condensed/600.css";
+@import "@fontsource/barlow-condensed/700.css";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 /* mouse/trackpad screens: hints that repeat on every row can wait for hover there (touch screens always show them) */
 @custom-variant can-hover (@media (hover: hover) and (pointer: fine));
 
-/* tastemaker: warm/light+dark · "travel journal on a linen table"
-   contrast-checked: ink/muted/accent/sage/good/warn/bad all >=4.5:1 on bg, surface and surface-2 (see .tastemaker/style-lock.md) */
+/* "Timetable": Japanese rail timetables and station signs. Cool platform-white paper, indigo ink,
+   station-sign yellow for day plates, line green for rides, torii vermilion for clashes.
+   Text colours are >= 4.5:1 on bg, surface and surface-2 (scripts/contrast check in the PR). */
 :root {
-  --bg: #f7f1e8; --surface: #fffcf7; --surface-2: #f1e8dc; --ink: #2b2118; --muted: #75665a; --line: #e3d7c6;
-  --accent: #a34b25; --accent-ink: #ffffff; --sage: #47704f; --sage-ink: #ffffff;
-  --navy: #2b2118; --good: #3f7a4e; --warn: #a8620a; --bad: #b03a2e;
-  --shadow: 0 1px 0 rgb(91 58 30 / .05), 0 8px 22px -14px rgb(91 58 30 / .35);
+  --bg: #f3f5f8; --surface: #ffffff; --surface-2: #e9edf3; --ink: #17203b; --muted: #556079; --line: #d5dce6;
+  --accent: #2b44a8; --accent-ink: #ffffff; --sage: #0c7a53; --sage-ink: #ffffff;
+  --sign: #f6c744; --sign-ink: #17203b; --rail: #c9d1de;
+  --navy: #17203b; --good: #0c7a53; --warn: #9a5400; --bad: #c0302b;
+  --shadow: 0 1px 0 rgb(23 32 59 / .06), 0 6px 16px -12px rgb(23 32 59 / .35);
   color-scheme: light;
 }
 :root[data-theme="dark"] {
-  --bg: #1b1511; --surface: #241d17; --surface-2: #2e251e; --ink: #f3e9dd; --muted: #b3a291; --line: #3a2f26;
-  --accent: #e0874f; --accent-ink: #1b1511; --sage: #8db596; --sage-ink: #1b1511;
-  --navy: #120e0b; --good: #8db596; --warn: #e7a94a; --bad: #ef8a7a;
-  --shadow: 0 1px 0 rgb(0 0 0 / .3), 0 10px 26px -14px rgb(0 0 0 / .7);
+  --bg: #0e1326; --surface: #151c33; --surface-2: #1d2541; --ink: #e8ecf6; --muted: #9aa4bf; --line: #283152;
+  --accent: #93a6ff; --accent-ink: #0e1326; --sage: #5cc99a; --sage-ink: #0e1326;
+  --sign: #f2c440; --sign-ink: #17203b; --rail: #34406a;
+  --navy: #0a0e1c; --good: #5cc99a; --warn: #f0b24f; --bad: #ff8a80;
+  --shadow: 0 1px 0 rgb(0 0 0 / .35), 0 8px 20px -12px rgb(0 0 0 / .8);
   color-scheme: dark;
 }
 @theme inline {
   --color-bg: var(--bg); --color-surface: var(--surface); --color-surface2: var(--surface-2); --color-ink: var(--ink);
   --color-muted: var(--muted); --color-line: var(--line); --color-accent: var(--accent); --color-accentink: var(--accent-ink);
   --color-sage: var(--sage); --color-sageink: var(--sage-ink);
+  --color-sign: var(--sign); --color-signink: var(--sign-ink); --color-rail: var(--rail);
   --color-navy: var(--navy); --color-good: var(--good); --color-warn: var(--warn); --color-bad: var(--bad);
-  --font-sans: "Nunito Variable", ui-rounded, system-ui, sans-serif;
-  --font-serif: "Fraunces Variable", Georgia, serif;
+  --font-sans: "Barlow", system-ui, sans-serif;
+  --font-serif: "Barlow Condensed", "Barlow", system-ui, sans-serif;
   --shadow-card: var(--shadow);
+  /* signage corners: tighter than before, so big panels and small buttons don't all look the same */
+  --radius-lg: 0.4375rem; --radius-xl: 0.5625rem; --radius-2xl: 0.75rem; --radius-3xl: 1rem;
 }
 html { background: var(--bg); }
-body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); font-size: 15.5px; -webkit-font-smoothing: antialiased; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); font-size: 16px; line-height: 1.45; -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; }
 /* Phones: a size smaller all round, so there's room for more breathing space. */
 @media (max-width: 639px) {
   :root {
     --text-xs: 0.6875rem; --text-sm: 0.8125rem; --text-base: 0.9375rem; --text-lg: 1.0625rem;
     --text-xl: 1.1875rem; --text-2xl: 1.375rem; --text-3xl: 1.625rem; --text-4xl: 2rem;
   }
-  body { font-size: 14.5px; }
+  body { font-size: 15px; }
 }
-h1, h2, h3, .font-display { font-family: var(--font-serif); font-weight: 600; font-variation-settings: "SOFT" 100, "WONK" 0; letter-spacing: -0.01em; line-height: 1.15; }
-h1 { font-weight: 620; }
+h1, h2, h3, .font-display { font-family: var(--font-serif); font-weight: 600; letter-spacing: 0; line-height: 1.1; }
+h1 { font-weight: 700; }
 button, a, [role="tab"], [role="button"] { -webkit-tap-highlight-color: transparent; }
 ::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
@@ -52,7 +64,7 @@ button, a, [role="tab"], [role="button"] { -webkit-tap-highlight-color: transpar
 .page-enter { animation: rise .28s cubic-bezier(.2,.7,.2,1) both; }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .001ms !important; transition-duration: .001ms !important; } }
 .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
-dialog::backdrop { background: rgb(43 33 24 / .45); }
+dialog::backdrop { background: rgb(14 19 38 / .5); }
 dialog[open] { animation: rise .2s ease-out both; }
 
 

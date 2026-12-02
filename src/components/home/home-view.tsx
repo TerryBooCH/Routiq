@@ -1,13 +1,14 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, BedDouble, CalendarClock, CircleAlert, ClipboardPaste, MapPin, Plus } from "lucide-react";
+import { ArrowRight, BedDouble, CalendarClock, CircleAlert, ClipboardPaste, Plus } from "lucide-react";
 import { cn } from "@/lib/client/api";
 import {
   type Day, type Extras, daysBetween, fmtDay, fmtDuration, fmtMoney, fmtRange, fmtTime, stays, todayLocal, travelArrive, toMin,
 } from "@/lib/itinerary";
 import { usePrefs } from "@/components/prefs";
 import { ModeIcon } from "@/components/mode-icon";
+import { RailStrip } from "@/components/rail-strip";
 import { sortTrips } from "@/components/shell/app-shell";
 import { CalendarTile, TripCard, countdown, tripPhase, type TripLite } from "@/components/trips/trip-card";
 
@@ -142,15 +143,7 @@ function Featured({ t, today }: { t: Trip; today: string | null }) {
       {st.length > 0 && (
         <div className="mt-6">
           <p className="text-sm font-bold text-muted">Where you'll stay</p>
-          <ol className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[14px] sm:text-[15px]">
-            {st.map((s, k) => (
-              <li key={k} className="inline-flex items-center gap-1.5">
-                {k > 0 && <ArrowRight className="size-3.5 text-muted" aria-hidden />}
-                <MapPin className="size-3.5 text-sage" aria-hidden /><span className="font-semibold">{s.city || "?"}</span>
-                <span className="text-sm text-muted">{s.nights} night{s.nights > 1 ? "s" : ""}</span>
-              </li>
-            ))}
-          </ol>
+          <RailStrip className="-mx-3 mt-2" stations={st.map((s) => ({ city: s.city, nights: s.nights, hotel: s.hotel }))} />
         </div>
       )}
 

@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Home, LogOut, Luggage, Menu, Moon, Plus, Route, Settings, Sun, X } from "lucide-react";
+import { Home, LogOut, Luggage, Menu, Moon, Plus, Settings, Sun, X } from "lucide-react";
 import { api, cn } from "@/lib/client/api";
 import { daysBetween, fmtRange, todayLocal } from "@/lib/itinerary";
 import { usePrefs } from "@/components/prefs";
@@ -67,7 +67,8 @@ export function AppShell({ trips, children }: { trips: NavTrip[]; children: Reac
 }
 
 function Logo() {
-  return <span className="grid size-8 place-items-center rounded-xl bg-accent text-accentink shadow-sm"><Route className="size-[18px]" /></span>;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src="/icons/icon.svg" alt="" className="size-8 rounded-lg dark:ring-1 dark:ring-line" />;
 }
 
 function SidebarContent({ trips, today, pathname }: { trips: NavTrip[]; today: string | null; pathname: string }) {
@@ -76,7 +77,7 @@ function SidebarContent({ trips, today, pathname }: { trips: NavTrip[]; today: s
     const active = exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
     return (
       <Link href={href} aria-current={active ? "page" : undefined}
-        className={cn("flex h-11 items-center gap-3 rounded-xl px-3 text-[14px] sm:text-[15px] font-semibold transition", active ? "bg-surface2 text-ink font-bold" : "text-ink/75 hover:bg-surface2 hover:text-ink")}>
+        className={cn("relative flex h-11 items-center gap-3 rounded-xl px-3 text-[14px] sm:text-[15px] font-semibold transition", active ? "bg-surface2 text-ink font-bold before:absolute before:inset-y-2.5 before:left-0 before:w-1 before:rounded-full before:bg-sign" : "text-ink/75 hover:bg-surface2 hover:text-ink")}>
         <Icon className={cn("size-[18px]", active && "text-accent")} />{label}
       </Link>
     );

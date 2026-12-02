@@ -31,7 +31,7 @@ export function CalendarTile({ date, className, size = "md" }: { date: string | 
   const day = d ? d.getUTCDate() : "?";
   return (
     <div className={cn("shrink-0 self-start overflow-hidden rounded-xl border border-line bg-surface text-center shadow-card", size === "lg" ? "w-20" : "w-14", className)} aria-hidden>
-      <div className={cn("bg-accent font-bold uppercase text-accentink", size === "lg" ? "py-1 text-xs tracking-wide" : "py-0.5 text-[10px] tracking-wide")}>{month}</div>
+      <div className={cn("bg-sign font-display font-bold text-signink", size === "lg" ? "py-0.5 text-sm" : "py-px text-xs")}>{month}</div>
       <div className={cn("font-display leading-none", size === "lg" ? "py-2.5 text-4xl" : "py-1.5 text-2xl", !d && "text-muted")}>{day}</div>
     </div>
   );

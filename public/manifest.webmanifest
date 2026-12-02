@@ -1,7 +1,7 @@
 {
   "name": "Routiq", "short_name": "Routiq", "description": "Simple day-by-day trip itineraries",
   "start_url": "/", "scope": "/", "display": "standalone",
-  "background_color": "#f6f6f3", "theme_color": "#0f172a",
+  "background_color": "#f3f5f8", "theme_color": "#17203b",
   "icons": [
     { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },

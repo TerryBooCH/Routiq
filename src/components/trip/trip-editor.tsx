@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft, ArrowRight, Check, ClipboardCopy, CloudOff, CopyPlus, Loader2, MapPin, MoreHorizontal, Printer, Trash2, UtensilsCrossed, ListChecks, CalendarDays, Share2, Wallet, Undo2, TriangleAlert,
+  ArrowLeft, Check, ClipboardCopy, CloudOff, CopyPlus, Loader2, MoreHorizontal, Printer, Trash2, UtensilsCrossed, ListChecks, CalendarDays, Share2, Wallet, Undo2, TriangleAlert,
 } from "lucide-react";
 import { ApiError, api, cn } from "@/lib/client/api";
 import { merge3 } from "@/lib/merge";
@@ -16,6 +16,7 @@ import { ItineraryTab } from "./itinerary";
 import { TodoTab } from "./todos";
 import { ListsTab } from "./lists";
 import { ShareDialog } from "./share";
+import { RailStrip } from "@/components/rail-strip";
 
 /** A day in whichever itinerary view is showing (table row or day-by-day card). */
 const dayEl = (n: number) => document.getElementById(`day-${n}`) ?? document.getElementById(`card-day-${n}`);
@@ -274,15 +275,8 @@ export function TripEditor({ id, initial, initialTab, initialUpdatedAt, fareLook
             <TriangleAlert className="size-3.5" />{clashCount} timing clash{clashCount > 1 ? "es" : ""}{clashDays.length > 1 ? ` on ${clashDays.length} days` : ` on day ${clashDays[0].i + 1}`}</button></>}
         </p>
         {st.length > 0 && (
-          <nav aria-label="Where you'll stay" className="no-scrollbar no-print -mx-5 mt-2 flex items-center gap-x-1.5 gap-y-1 overflow-x-auto px-5 text-sm sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
-            {st.map((s, k) => (
-              <span key={k} className="inline-flex shrink-0 items-center gap-1.5">
-                {k > 0 && <ArrowRight className="size-3.5 text-muted" aria-hidden />}
-                <button onClick={() => goToDay(s.from)} className="inline-flex items-center gap-1 rounded-lg px-1 py-0.5 font-semibold hover:bg-surface2" title={s.hotel ? `Staying at ${s.hotel}` : undefined}>
-                  <MapPin className="size-3.5 text-sage" />{s.city || "?"}<span className="font-normal text-muted">{s.nights} night{s.nights > 1 ? "s" : ""}</span>
-                </button>
-              </span>
-            ))}
+          <nav aria-label="Where you'll stay" className="no-print -mx-5 mt-3 px-2 sm:-mx-3 sm:px-0">
+            <RailStrip stations={st.map((s) => ({ city: s.city, nights: s.nights, hotel: s.hotel, onClick: () => goToDay(s.from) }))} />
           </nav>
         )}
 

@@ -1,2 +1,3 @@
 2026-12-01 rejected: map-app restyle (commit 4664558). User asked to revert; back to the warm look from 9a7026e (style-lock.md).
 2026-12-01 rejected earlier: 4 layout options and 5 colour schemes from the canvas. Layout stays as is.
+2026-12-02  Overhaul to "Timetable" rail-signage theme (indigo / station-sign yellow / line green, Barlow + Barlow Condensed, rail-line itinerary). User asked for an overhaul of look, colours and theme, keeping the table planning.
