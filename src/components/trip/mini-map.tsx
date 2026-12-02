@@ -9,7 +9,7 @@ import { cn } from "@/lib/client/api";
  * recoloured to Google's palette, red numbered pins for the day's places in order, a blue pin for the
  * hotel, small orange pins for food, and a dashed line showing the order of visits.
  */
-export type MapPin = { lat: number; lng: number; kind: "place" | "hotel" | "food"; label: string; sub?: string; n?: number; approx?: boolean };
+export type MapPin = { lat: number; lng: number; kind: "place" | "hotel" | "food"; label: string; sub?: string; n?: number; approx?: boolean; /** probably the wrong place: amber */ warn?: boolean };
 
 const STYLE_URL = process.env.NEXT_PUBLIC_MAP_STYLE || "https://tiles.openfreemap.org/styles/liberty";
 const WORKER_URL = "/vendor/maplibre-gl-worker.mjs";
@@ -66,8 +66,8 @@ function pinEl(p: MapPin): HTMLElement {
     el.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>`;
     return el;
   }
-  const color = p.kind === "hotel" ? "#1a73e8" : "#ea4335";
-  const dark = p.kind === "hotel" ? "#1557b0" : "#b31412";
+  const color = p.kind === "hotel" ? "#1a73e8" : p.warn ? "#f9ab00" : "#ea4335";
+  const dark = p.kind === "hotel" ? "#1557b0" : p.warn ? "#c77c02" : "#b31412";
   const inner = p.kind === "hotel"
     ? `<path d="M9 17.5v-5h8v5M9 15h8M9 12.5h1.5" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round"/>`
     : p.n != null ? `<text x="13" y="17" text-anchor="middle" font-family="Roboto,Arial,sans-serif" font-size="${p.n > 9 ? 10 : 12}" font-weight="700" fill="#fff">${p.n}</text>`
@@ -85,7 +85,7 @@ export function MiniMap({ pins, className, interactive = true, route = true, onR
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<MlMap | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const sig = useMemo(() => JSON.stringify(pins.map((p) => [p.lat.toFixed(5), p.lng.toFixed(5), p.kind, p.n, p.label, p.sub])), [pins]);
+  const sig = useMemo(() => JSON.stringify(pins.map((p) => [p.lat.toFixed(5), p.lng.toFixed(5), p.kind, p.n, p.label, p.sub, p.warn])), [pins]);
 
   useEffect(() => {
     if (!box.current || !pins.length) return;
@@ -133,7 +133,7 @@ export function MiniMap({ pins, className, interactive = true, route = true, onR
         // pins: food under places
         for (const p of [...pins].sort((a, b) => (a.kind === "food" ? 0 : 1) - (b.kind === "food" ? 0 : 1))) {
           const popup = new ml.Popup({ offset: p.kind === "food" ? 12 : [0, -34], closeButton: false, maxWidth: "240px" })
-            .setHTML(`<div style="font:600 13px/1.3 system-ui,sans-serif">${esc(p.label)}</div>${p.sub ? `<div style="font:12px/1.35 system-ui,sans-serif;color:#5f6368;margin-top:2px">${esc(p.sub)}</div>` : ""}${p.approx ? `<div style="font:11px system-ui,sans-serif;color:#9aa0a6;margin-top:2px">Approximate position</div>` : ""}`);
+            .setHTML(`<div style="font:600 13px/1.3 system-ui,sans-serif">${esc(p.label)}</div>${p.sub ? `<div style="font:12px/1.35 system-ui,sans-serif;color:#5f6368;margin-top:2px">${esc(p.sub)}</div>` : ""}${p.warn ? `<div style="font:600 11px system-ui,sans-serif;color:#c77c02;margin-top:2px">Far from this day's other places: check it</div>` : p.approx ? `<div style="font:11px system-ui,sans-serif;color:#9aa0a6;margin-top:2px">Approximate position</div>` : ""}`);
           markers.push(new ml.Marker({ element: pinEl(p), anchor: p.kind === "food" ? "center" : "bottom" }).setLngLat([p.lng, p.lat]).setPopup(popup).addTo(m));
         }
 

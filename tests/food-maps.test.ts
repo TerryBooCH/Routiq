@@ -18,7 +18,7 @@ beforeAll(() => { process.env.NOMINATIM_GAP_MS = "0"; process.env.PHOTON_GAP_MS 
 afterEach(() => { vi.unstubAllGlobals(); store.clear(); });
 
 const { distanceKm } = await import("@/lib/geo");
-const { cleanPlace, geocode } = await import("@/server/geo");
+const { chooseConsistent, cleanPlace, geocode } = await import("@/server/geo");
 const { describeFoods, findShops, suggestFoods } = await import("@/server/food");
 const { dayCities, foodLists } = await import("@/components/trip/places");
 const { newItem } = await import("@/lib/itinerary");
@@ -38,6 +38,7 @@ describe("locating places", () => {
   it("cleans up place names before searching", () => {
     expect(cleanPlace("Fushimi Inari (go early!) - 2h")).toBe("Fushimi Inari");
     expect(cleanPlace("Visit Nijo Castle")).toBe("Nijo Castle");
+    expect(cleanPlace("(If cannot get Chion In Temple) Kodaiji / Eikando")).toBe("Kodaiji");
   });
 
   it("uses OpenStreetMap, keeps results near the city, tries the other city of a day trip, asks the AI last and remembers", async () => {
@@ -61,12 +62,28 @@ describe("locating places", () => {
       { q: "Gifu Castle", city: "Nagoya", alts: ["Gifu"] },
       { q: "Secret Cafe", city: "Nagoya" },
     ], AI);
-    expect(r[0]).toMatchObject({ lat: 35.1856, lng: 136.8992 });
-    expect(r[1]).toMatchObject({ lat: 35.4333 });
-    expect(r[2]).toMatchObject({ lat: 35.17, approx: true });
+    expect(r[0].point).toMatchObject({ lat: 35.1856, lng: 136.8992 });
+    expect(r[1].point).toMatchObject({ lat: 35.4333 });
+    expect(r[2].point).toMatchObject({ lat: 35.17, approx: true });
     const n = calls.length;
     await geocode([{ q: "Nagoya Castle", city: "Nagoya" }], AI);
     expect(calls.length).toBe(n); // remembered
+  });
+});
+
+describe("telling same-named places apart", () => {
+  const otsu = [{ lat: 34.9605, lng: 135.9055, importance: 0.4 }, { lat: 35.0282, lng: 135.8557, importance: 0.4 }, { lat: 35.0028, lng: 135.8403, importance: 0.3 }];
+  it("picks the match that sits with the rest of the day, not the better-known one far away", () => {
+    const miidera = [{ lat: 34.5701, lng: 135.5964, importance: 0.5 }, { lat: 35.0136, lng: 135.8526, importance: 0.45 }]; // Osaka-area vs Otsu
+    const picks = chooseConsistent([...otsu.map((p) => [p]), miidera]);
+    expect(picks[3]).toBe(1);
+  });
+  it("uses places already located that day as anchors", () => {
+    const tofukuji = [{ lat: 35.1716, lng: 136.9550, importance: 0.3 }, { lat: 34.9769, lng: 135.7737, importance: 0.5 }]; // Nagoya vs Kyoto
+    expect(chooseConsistent([tofukuji], [{ lat: 35.0056, lng: 135.7835 }, { lat: 35.0036, lng: 135.7783 }])).toEqual([1]);
+  });
+  it("keeps the best-known match when there's nothing to compare with", () => {
+    expect(chooseConsistent([[{ lat: 1, lng: 1, importance: 0.6 }, { lat: 2, lng: 2, importance: 0.1 }]])).toEqual([0]);
   });
 });
 

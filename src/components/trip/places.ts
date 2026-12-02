@@ -12,12 +12,15 @@ export function dayCities(city: string): string[] {
   if (/<->|⇄|↔/.test(c)) return c.split(/\s*(?:<->|⇄|↔)\s*/).map((s) => s.trim()).filter(Boolean).reverse();
   return c.split(/\s*(?:->|→|=>|–>)\s*/).map((s) => s.trim()).filter(Boolean);
 }
-/** v2: positions found before day-trip / two-city days picked the best-known match get looked up again */
-const geoKey = (text: string, city: string) => `v2|${text.trim()}|${city.trim()}`.toLowerCase();
-/** Located, and still for the same name (a renamed place is located again). */
-export const fresh = (g: Geo | null | undefined, text: string, city: string): g is Geo => !!g && g.q === geoKey(text, city);
+/** v3: positions found before same-named places were told apart by the rest of the day get looked up again */
+export const geoKey = (text: string, city: string) => `v3|${text.trim()}|${city.trim()}`.toLowerCase();
+const unversioned = (q: string) => q.replace(/^v\d+\|/, "");
+/** Located, and still for the same name (a renamed place is located again; one you placed yourself stays). */
+export const fresh = (g: Geo | null | undefined, text: string, city: string): g is Geo =>
+  !!g && (g.q === geoKey(text, city) || (!!g.fixed && unversioned(g.q) === unversioned(geoKey(text, city))));
 
-type Target = { key: string; q: string; city: string; alts: string[]; apply: (t: TripState, g: Geo | null) => TripState };
+/** group: places located together (a day's places, so same-named places can be told apart); day: its index */
+type Target = { key: string; group: string; day: number; q: string; city: string; alts: string[]; apply: (t: TripState, g: Geo | null) => TripState };
 
 /** Everything in the trip that should be on a map but isn't located yet. */
 function targets(trip: TripState, onlyDays?: number[]): Target[] {
@@ -29,14 +32,14 @@ function targets(trip: TripState, onlyDays?: number[]): Target[] {
     const hotelCity = baseCity(d.city);
     if (d.hotel.trim() && !fresh(d.hotelGeo, d.hotel, hotelCity)) {
       const q = d.hotel.trim();
-      out.push({ key: `h:${d.id}`, q, city: hotelCity, alts: [], apply: (t, g) => ({ ...t, days: t.days.map((x) => (x.id === d.id && x.hotel.trim() === q ? { ...x, hotelGeo: g ? { ...g, q: geoKey(q, hotelCity) } : null } : x)) }) });
+      out.push({ key: `h:${d.id}`, group: `h:${d.id}`, day: -1, q, city: hotelCity, alts: [], apply: (t, g) => ({ ...t, days: t.days.map((x) => (x.id === d.id && x.hotel.trim() === q ? { ...x, hotelGeo: g ? { ...g, q: geoKey(q, hotelCity) } : null } : x)) }) });
     }
     for (const e of d.entries) {
       if (e.kind !== "activity") continue;
       for (const it of e.items) {
         const q = it.text.trim();
         if (!q || NOT_A_PLACE.test(q) || fresh(it.geo, q, city)) continue;
-        out.push({ key: `i:${it.id}`, q, city, alts, apply: (t, g) => ({ ...t, days: t.days.map((x) => (x.id !== d.id ? x : { ...x, entries: x.entries.map((y) => (y.kind !== "activity" ? y : { ...y, items: y.items.map((z) => (z.id === it.id && z.text.trim() === q ? { ...z, geo: g ? { ...g, q: geoKey(q, city) } : null } : z)) })) })) }) });
+        out.push({ key: `i:${it.id}`, group: `d:${d.id}`, day: di, q, city, alts, apply: (t, g) => ({ ...t, days: t.days.map((x) => (x.id !== d.id ? x : { ...x, entries: x.entries.map((y) => (y.kind !== "activity" ? y : { ...y, items: y.items.map((z) => (z.id === it.id && z.text.trim() === q ? { ...z, geo: g ? { ...g, q: geoKey(q, city) } : null } : z)) })) })) }) });
       }
     }
   });
@@ -65,26 +68,30 @@ export function useLocate() {
     let done = 0;
     setState({ done, of: todo.length });
     try {
-      let queue = todo.slice();
-      for (let round = 0; queue.length && round < 6; round++) {
-        const next: Target[] = [];
-        for (let i = 0; i < queue.length; i += 12) {
-          const batch = queue.slice(i, i + 12);
+      // one day at a time: the server picks, among same-named places, the ones that sit with the rest of that day
+      const groups = [...new Map(todo.map((t) => [t.group, todo.filter((x) => x.group === t.group)])).values()];
+      for (const group of groups) {
+        const day = group[0].day;
+        const d = day >= 0 ? latest.current.days[day] : undefined;
+        const city = d ? dayCities(d.city)[0] ?? "" : "";
+        const anchors = d ? d.entries.flatMap((e) => (e.kind === "activity" ? e.items.filter((it) => fresh(it.geo, it.text, city) && !group.some((t) => t.key === `i:${it.id}`)).map((it) => ({ lat: it.geo!.lat, lng: it.geo!.lng })) : [])) : [];
+        let results: ({ lat: number; lng: number; approx?: boolean } | null)[] = [];
+        for (let round = 0; round < 6; round++) { // the server answers what it managed in ~45 s; ask again for the rest
           const r = await api<{ results: ({ lat: number; lng: number; approx?: boolean } | null)[]; pending: boolean[] }>("/api/geo", {
-            method: "POST", body: { places: batch.map((t) => ({ q: t.q, city: t.city, alts: t.alts })) },
+            method: "POST", body: { places: group.slice(0, 30).map((t) => ({ q: t.q, city: t.city, alts: t.alts })), anchors },
           });
-          const found: [Target, Geo | null][] = [];
-          batch.forEach((t, j) => {
-            if (r.pending[j]) { next.push(t); return; }
-            const p = r.results[j];
-            if (!p) failed.current.add(t.key + t.q);
-            found.push([t, p ? { lat: p.lat, lng: p.lng, q: "", approx: !!p.approx } : null]);
-            done++;
-          });
-          if (found.length) setTrip((tr) => found.reduce((acc, [t, g]) => (g ? t.apply(acc, g) : acc), tr));
-          setState({ done, of: todo.length });
+          results = r.results;
+          if (!r.pending.some(Boolean)) break;
+          setState({ done: done + r.pending.filter((x) => !x).length, of: todo.length });
         }
-        queue = next;
+        const found: [Target, Geo][] = [];
+        group.slice(0, 30).forEach((t, j) => {
+          const p = results[j];
+          if (p) found.push([t, { lat: p.lat, lng: p.lng, q: "", approx: !!p.approx }]); else failed.current.add(t.key + t.q);
+        });
+        done += group.length;
+        if (found.length) setTrip((tr) => found.reduce((acc, [t, g]) => t.apply(acc, g), tr));
+        setState({ done, of: todo.length });
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Couldn't locate places");

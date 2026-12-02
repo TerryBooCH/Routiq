@@ -99,3 +99,22 @@ describe("Wikivoyage listings", () => {
     expect(matchScore("Nijo Castle", "Osaka Castle")).toBeLessThan(0.6);
   });
 });
+
+describe("checking places are in the right spot", async () => {
+  const { outliers, parseMapsLink } = await import("@/lib/geo");
+  it("flags a place far from the rest of the day", () => {
+    const otsu = [
+      { id: "ishiyama", lat: 34.9605, lng: 135.9055 }, { id: "omi-jingu", lat: 35.0282, lng: 135.8557 },
+      { id: "canal", lat: 35.0028, lng: 135.8403 },
+    ];
+    expect([...outliers([...otsu, { id: "mii-dera", lat: 34.5701, lng: 135.5964 }])]).toEqual(["mii-dera"]); // landed near Osaka
+    expect(outliers([...otsu, { id: "mii-dera", lat: 35.0136, lng: 135.8526 }]).size).toBe(0); // the real one, in Otsu
+    expect(outliers(otsu.slice(0, 2)).size).toBe(0); // too few to judge
+  });
+  it("reads positions from Google Maps links", () => {
+    expect(parseMapsLink("https://www.google.com/maps/place/Mii-dera/@35.0136,135.8526,17z/data=!3m1!4b1")).toEqual({ lat: 35.0136, lng: 135.8526 });
+    expect(parseMapsLink("https://www.google.com/maps/place/X/data=!4m6!3m5!1s0x0:0x0!8m2!3d35.0137!4d135.8524")).toEqual({ lat: 35.0137, lng: 135.8524 });
+    expect(parseMapsLink("35.0136, 135.8526")).toEqual({ lat: 35.0136, lng: 135.8526 });
+    expect(parseMapsLink("https://maps.app.goo.gl/abc")).toBeNull();
+  });
+});

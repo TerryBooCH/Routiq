@@ -33,6 +33,8 @@ const link = z.string().max(2000).default("").refine((s) => s === "" || /^https?
 export const geoSchema = z.object({
   lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180),
   q: z.string().max(400).catch("").default(""), approx: z.boolean().catch(false).default(false),
+  /** you picked this position yourself ("Wrong place?"): never moved automatically */
+  fixed: z.boolean().catch(false).optional(),
 }).nullable().catch(null).default(null);
 export type Geo = NonNullable<z.infer<typeof geoSchema>>;
 
