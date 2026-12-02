@@ -59,7 +59,7 @@ export function ItineraryTab() {
       <div className="mb-3"><FlightsSection leg="out" /></div>
 
       {view === "days" ? <DayCards onEdit={(i) => { setView("table"); setTimeout(() => goToDay(i), 60); }} /> : (
-      <div className="print-table overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
+      <div className="print-table overflow-clip rounded-2xl border border-line bg-surface shadow-card">
         <div className="hidden border-b border-line bg-surface2/70 text-sm font-bold text-muted md:grid md:grid-cols-[minmax(210px,26%)_1fr]">
           <div className="border-r border-line px-4 py-3">The day &amp; where you sleep</div>
           <div className="px-4 py-3">What you're doing</div>
@@ -114,9 +114,11 @@ function DayRow({ day: d, index: i, onInsertAfter }: { day: Day; index: number; 
   });
 
   return (
-    <section id={`day-${i + 1}`} className="print-row grid scroll-mt-40 border-b border-line md:grid-cols-[minmax(210px,26%)_1fr]" aria-label={`Day ${i + 1}`}>
+    <section id={`day-${i + 1}`} className="group/day print-row grid scroll-mt-40 border-b border-line md:grid-cols-[minmax(210px,26%)_1fr]" aria-label={`Day ${i + 1}`}>
       {/* LEFT */}
-      <div className="space-y-1.5 border-line bg-surface2/35 px-5 py-5 md:border-r md:px-4 md:py-4">
+      <div className="border-line bg-surface2/35 md:border-r">
+      {/* stays in view beside a long day, so you always know which day you're looking at */}
+      <div className="space-y-1.5 px-5 py-5 md:sticky md:top-14 md:px-4 md:py-4">
         <div className="flex items-start gap-2">
           <div className="flex-1">
             <div className="text-sm font-bold text-accent">Day {i + 1}</div>
@@ -151,7 +153,7 @@ function DayRow({ day: d, index: i, onInsertAfter }: { day: Day; index: number; 
               autoFocus={wantBed && !d.hotel} onBlur={() => setWantBed(false)} />
           </div>
         )}
-        <AutoText value={d.notes} onChange={(v) => setDay((x) => ({ ...x, notes: v }))} placeholder="Notes for the day" label={`Day ${i + 1} notes`} maxLength={2000} className={cn("text-xs italic text-muted", !d.notes && "no-print")} />
+        <AutoText value={d.notes} onChange={(v) => setDay((x) => ({ ...x, notes: v }))} placeholder="Notes for the day" label={`Day ${i + 1} notes`} maxLength={2000} className={cn("text-xs italic text-muted", !d.notes && "no-print can-hover:opacity-0 transition focus:opacity-100 group-hover/day:opacity-100")} />
         {(spots > 0 || travel > 0 || route) && (
           <div className="no-print flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs text-muted">
             {spots > 0 && <span className="inline-flex items-center gap-1"><MapPin className="size-3" />{spots} place{spots === 1 ? "" : "s"}</span>}
@@ -161,10 +163,11 @@ function DayRow({ day: d, index: i, onInsertAfter }: { day: Day; index: number; 
         )}
       </div>
 
+      </div>
+
       {/* RIGHT */}
       <div className="min-w-0 px-3 py-4 sm:px-3 sm:py-3">
-        {d.entries.length === 0 && <p className="no-print px-2 py-1.5 text-sm text-muted">Nothing planned yet. Add a stop to get started.</p>}
-        <ol>
+        <ol className="max-w-[46rem]">
           {d.entries.map((e, ei) => (
             <li key={e.id}>
               {ei > 0 && <GapLine gap={showGaps ? gaps[ei] : null} onFix={(t) => setDay((x) => ({ ...x, entries: x.entries.map((y, k) => (k === ei ? { ...y, time: t } : y)) }))}
@@ -182,7 +185,8 @@ function DayRow({ day: d, index: i, onInsertAfter }: { day: Day; index: number; 
             </li>
           ))}
         </ol>
-        <div className="no-print mt-2 flex flex-wrap gap-1 px-1">
+        <div className={cn("no-print flex flex-wrap items-center gap-1 px-1", d.entries.length > 0 && "mt-2")}>
+          {d.entries.length === 0 && <span className="mr-2 text-sm text-muted">Nothing planned yet.</span>}
           <button onClick={() => insertEntry(d.entries.length, "activity")} className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-accent/40 px-3 text-sm font-bold text-accent hover:bg-accent/10"><Plus className="size-4" />Add a stop</button>
           <button onClick={() => insertEntry(d.entries.length, "travel")} className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-sage/40 px-3 text-sm font-bold text-sage hover:bg-sage/10"><Plus className="size-4" />Add travel</button>
           {!sorted && <button onClick={() => setDay((x) => ({ ...x, entries: sortByTime(x.entries) }))} className="inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-sm font-bold text-warn hover:bg-warn/10"><SortAsc className="size-4" />Put in time order</button>}
@@ -197,6 +201,13 @@ function DayRow({ day: d, index: i, onInsertAfter }: { day: Day; index: number; 
 function GapLine({ gap, onFix, onInsertTravel }: { gap: Gap | null; onFix: (t: string) => void; onInsertTravel?: () => void }) {
   const { fmt } = useTrip();
   if (!gap && !onInsertTravel) return <div className="h-1.5" />;
+  if (!gap && onInsertTravel) return (
+    <div className="group/gap no-print relative h-3">
+      <button onClick={onInsertTravel} className="absolute left-[4.5rem] top-1/2 z-10 inline-flex -translate-y-1/2 items-center gap-1 rounded-lg bg-surface px-2 py-0.5 text-xs font-semibold text-muted opacity-0 shadow-sm ring-1 ring-line transition hover:text-ink focus:opacity-100 group-hover/gap:opacity-100 sm:left-[5.25rem]">
+        <Plus className="size-3" />add travel here
+      </button>
+    </div>
+  );
   return (
     <div className="group/gap no-print flex min-h-6 items-center gap-2 py-0.5 pl-[4.5rem] sm:pl-[5.25rem]">
       {gap?.kind === "clash" && (
@@ -275,7 +286,7 @@ function BlockRow({ e, day, date, first, last, set, remove, moveBy, insertTravel
             ))}
           </ul>
         )}
-        <button onClick={() => addItem(e.items.length - 1)} className="no-print ml-[3px] mt-0.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted opacity-60 hover:bg-surface2 hover:text-ink hover:opacity-100 group-hover/entry:opacity-100">
+        <button onClick={() => addItem(e.items.length - 1)} className="no-print ml-[3px] mt-0.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted opacity-60 transition hover:bg-surface2 hover:text-ink hover:opacity-100 focus:opacity-100 group-hover/entry:opacity-100 can-hover:opacity-0">
           <Plus className="size-3" />add a place
         </button>
       </div>
@@ -362,12 +373,12 @@ function TravelRow({ e, day, first, last, set, remove, moveBy }: RowProps<Travel
         <TimeField value={e.time} onChange={(v) => upd({ time: v })} label="Departure time" format={fmt} placeholder="leave" className="font-semibold text-sage" />
       </div>
 
-      <div className="min-w-0 rounded-r-xl border-l-[3px] border-dotted border-sage/70 bg-sage/[0.07] py-1.5 pl-3 pr-2">
+      <div className="min-w-0 rounded-r-xl border-l-[3px] border-dotted border-sage/70 bg-sage/[0.07] py-1.5 pl-3 pr-2 max-sm:col-span-3 max-sm:row-start-2 max-sm:mt-0.5">
         <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
           <label className="relative inline-flex items-center text-sage">
             <span className="pointer-events-none absolute left-1.5" aria-hidden><ModeIcon mode={e.mode} /></span>
             <select value={e.mode} onChange={(ev) => upd({ mode: ev.target.value as TravelMode })} aria-label="Travel mode"
-              className={cn(cell, "w-auto cursor-pointer appearance-none py-0.5 pl-7 pr-5 font-bold text-sage")}>
+              className={cn(cell, "w-auto cursor-pointer appearance-none py-0.5 pl-7 pr-5 font-bold text-sage max-sm:w-12 max-sm:text-transparent")} title={MODE_LABEL[e.mode]}>
               {TRAVEL_MODES.filter((m) => m !== "flight" || e.mode === "flight").map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
             </select>
             <ChevronDown className="pointer-events-none absolute right-1 size-3 text-muted" />
@@ -375,6 +386,8 @@ function TravelRow({ e, day, first, last, set, remove, moveBy }: RowProps<Travel
           <AutoWidth focusKey={`from-${e.id}`} value={e.from} onChange={(v) => upd({ from: v })} placeholder="from" label="From" />
           <span className="text-muted" aria-hidden>→</span>
           <AutoWidth focusKey={`to-${e.id}`} value={e.to} onChange={(v) => upd({ to: v })} placeholder="to" label="To" />
+          {/* phones: where you're going on the first line, how long it takes on the second */}
+          <span className="basis-full sm:hidden" aria-hidden />
           <span className="inline-flex items-center gap-0.5 text-muted">
             <Clock className="size-3.5" aria-hidden />
             {e.minutesEstimate && e.minutes != null && <span className="text-muted" title="AI estimate. Type a time to replace it.">≈</span>}
@@ -397,7 +410,7 @@ function TravelRow({ e, day, first, last, set, remove, moveBy }: RowProps<Travel
         {e.notes && <p className="mt-1 whitespace-pre-line text-xs text-muted">{e.notes}</p>}
       </div>
 
-      <div className="no-print opacity-100 transition sm:opacity-0 sm:group-focus-within/entry:opacity-100 sm:group-hover/entry:opacity-100">
+      <div className="no-print col-start-3 row-start-1 opacity-100 transition sm:opacity-0 sm:group-focus-within/entry:opacity-100 sm:group-hover/entry:opacity-100">
         <Menu label="Travel options" trigger={<span className="grid size-7 place-items-center rounded-md text-muted hover:bg-surface2 hover:text-ink"><MoreHorizontal className="size-4" /></span>} items={[
           { label: "Swap from / to", icon: SortAsc, onClick: () => upd({ from: e.to, to: e.from }) },
           { label: "Move up", icon: ArrowUp, onClick: () => moveBy(-1), disabled: first },

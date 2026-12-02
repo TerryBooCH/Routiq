@@ -3,6 +3,8 @@
 @import "@fontsource-variable/nunito";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+/* mouse/trackpad screens: hints that repeat on every row can wait for hover there (touch screens always show them) */
+@custom-variant can-hover (@media (hover: hover) and (pointer: fine));
 
 /* tastemaker: warm/light+dark · "travel journal on a linen table"
    contrast-checked: ink/muted/accent/sage/good/warn/bad all >=4.5:1 on bg, surface and surface-2 (see .tastemaker/style-lock.md) */
