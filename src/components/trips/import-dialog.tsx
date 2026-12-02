@@ -68,7 +68,7 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
             <li>2. Click the box below and paste (<kbd className="rounded bg-surface2 px-1">Ctrl/⌘ V</kbd>).</li>
           </ol>
           <div
-            contentEditable suppressContentEditableWarning onPaste={onPaste} onInput={(e) => { (e.target as HTMLElement).textContent = ""; }}
+            contentEditable suppressContentEditableWarning onPaste={onPaste} onBeforeInput={(e) => e.preventDefault()} onDrop={(e) => e.preventDefault()}
             role="textbox" aria-label="Paste your Google Doc here" tabIndex={0}
             className="grid min-h-48 cursor-text place-items-center rounded-2xl border-2 border-dashed border-line bg-surface2/40 p-6 text-center text-sm text-muted outline-none transition focus:border-accent focus:bg-accent/5"
           >

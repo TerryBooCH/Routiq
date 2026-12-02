@@ -198,7 +198,18 @@ function parseLeft(lines: Line[], now: Date): { date: string | null; city: strin
   return { date, city: rest.join(" ").replace(/\s*<->\s*/g, " ⇄ ").replace(/\s*->\s*/g, " → ").slice(0, 200), hotel: hotel.slice(0, 300) };
 }
 
-function parseTodos(lines: Line[], cur: { currency: string }, now: Date): Todo[] {
+/**
+ * A to-do date without a year ("28 Nov Book buses") is something to do before the trip, so it gets the
+ * latest year that puts it on or before the first day, not the year it happens to be now.
+ */
+export function dueYear(p: { m: number; d: number; wd?: number; y?: number }, tripStart: string | null, now: Date): string {
+  if (p.y || !tripStart) return resolveYear(p, now);
+  const sy = Number(tripStart.slice(0, 4));
+  const iso = (y: number) => `${y}-${String(p.m + 1).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`;
+  return iso(iso(sy) <= tripStart ? sy : sy - 1);
+}
+
+function parseTodos(lines: Line[], cur: { currency: string }, now: Date, tripStart: string | null): Todo[] {
   const todos: Todo[] = [];
   for (const ln of lines) {
     let t = ln.text.trim().replace(/^[-•*–·]\s*/, "");
@@ -206,7 +217,7 @@ function parseTodos(lines: Line[], cur: { currency: string }, now: Date): Todo[]
     let due = "";
     const dm = /^(\d{1,2}\s+[a-z]{3,9}|[a-z]{3,9}\s+\d{1,2})\b\s*/i.exec(t);
     const pd = dm ? parseDateLabel(dm[1]) : null;
-    if (pd) { due = resolveYear(pd, now); t = t.slice(dm![0].length); }
+    if (pd) { due = dueYear(pd, tripStart, now); t = t.slice(dm![0].length); }
     const p = splitPrice(t);
     p.text = p.text.replace(/\s+book$/i, "").trim() || p.text; // "… Book" was the link label
     if (p.currency && !cur.currency) cur.currency = p.currency;
@@ -228,6 +239,8 @@ function parseLists(lines: Line[]): List[] {
   }
   return lists.filter((l) => l.items.length).slice(0, 60);
 }
+
+const niceDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 
 /** Core: structured doc → trip. */
 export function buildTrip(doc: DocModel, now = new Date()): ImportResult {
@@ -283,7 +296,7 @@ export function buildTrip(doc: DocModel, now = new Date()): ImportResult {
         const marker = newActivity("", `Alternative plan${p.city ? `: ${p.city}` : ""}`);
         existing.entries.push(marker, ...p.entries);
         if (!existing.hotel && p.hotel) existing.hotel = p.hotel;
-        warnings.push(`${p.date} appears twice. The second version was added below the first as an "Alternative plan".`);
+        warnings.push(`${niceDate(p.date!)} appears twice. The second version was added below the first as an "Alternative plan".`);
       } else {
         const d = newDay(p.city, p.hotel); d.entries = p.entries; byIdx.set(idx, d);
       }
@@ -303,7 +316,7 @@ export function buildTrip(doc: DocModel, now = new Date()): ImportResult {
     }
   }
 
-  const extras: Extras = { currency: cur.currency, travellers: 1, todos: parseTodos(todoLines, cur, now), lists: parseLists(doc.after) };
+  const extras: Extras = { currency: cur.currency, travellers: 1, todos: parseTodos(todoLines, cur, now, startDate), lists: parseLists(doc.after) };
   if (!days.length) warnings.push("No days found. Copy the whole Google Doc (Ctrl/⌘+A, then Ctrl/⌘+C) and paste again.");
   return { title: title || "Imported trip", startDate, days: days.slice(0, 120), extras, warnings };
 }

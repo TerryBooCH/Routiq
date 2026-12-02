@@ -5,7 +5,7 @@ import { api, cn } from "@/lib/client/api";
 import { type List, type Shop, mapsSearch, uid } from "@/lib/itinerary";
 import { Check, IconBtn, cell } from "@/components/fields";
 import { useTrip } from "./context";
-import { dayCities, foodLists } from "./places";
+import { type FoodArea, foodLists, useFoodAreas, normPlace } from "./places";
 
 const norm = (s: string) => s.toLowerCase().replace(/\([^)]*\)/g, " ").normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const sameFood = (a: string, b: string) => { const x = norm(a), y = norm(b); return !!x && !!y && (x === y || x.includes(y) || y.includes(x)); };
@@ -13,9 +13,15 @@ const sameFood = (a: string, b: string) => { const x = norm(a), y = norm(b); ret
 export function ListsTab() {
   const { trip, setExtras, focus, withUndo, fareLookup } = useTrip();
   const lists = trip.extras.lists;
-  const cities = useMemo(() => [...new Map(trip.days.flatMap((d) => dayCities(d.city)).map((c) => [c.toLowerCase(), c])).values()], [trip.days]);
-  const missing = cities.filter((c) => !lists.some((l) => l.title.trim().toLowerCase() === c.toLowerCase()));
-  const food = useMemo(() => new Set(foodLists(trip).map((l) => l.id)), [trip]);
+  // one food area per place, without overlaps: a region on the trip (Shiga) takes in the towns inside it
+  const { areas, checking } = useFoodAreas();
+  const cities = areas.map((a) => a.title);
+  const areaOfList = (title: string): FoodArea | undefined => { const t = normPlace(title); return t ? areas.find((a) => normPlace(a.title) === t || a.names.some((n) => normPlace(n) === t)) : undefined; };
+  const listFor = (a: FoodArea) => lists.find((l) => areaOfList(l.title)?.key === a.key);
+  const missing = areas.filter((a) => !listFor(a));
+  /** the other places a food list stands for (a list named "Otsu" for the Shiga area covers Shiga and its other towns) */
+  const coversFor = (l: List) => { const a = areaOfList(l.title); if (!a || listFor(a)?.id !== l.id) return undefined; const own = normPlace(l.title); return [a.title, ...a.covers].filter((n) => normPlace(n) !== own); };
+  const food = useMemo(() => new Set([...foodLists(trip).map((l) => l.id), ...lists.filter((l) => areaOfList(l.title)).map((l) => l.id)]), [trip, areas]); // eslint-disable-line react-hooks/exhaustive-deps
   // food items written "Name (what it is)": split into the name and its description, once
   useEffect(() => {
     const split = (t: string) => /^(.{2,}?)\s*\(([^()]{2,})\)\s*$/.exec(t.trim());
@@ -33,7 +39,7 @@ export function ListsTab() {
     setExtras((x) => ({ ...x, lists: [...x.lists, l] }));
     focus(title ? `li-${l.items[0].id}` : `lt-${l.id}`);
   };
-  const addForCities = () => setExtras((x) => ({ ...x, lists: [...x.lists, ...missing.map((c) => ({ id: uid(), title: c, items: [], shops: [] }))] }));
+  const addForCities = () => setExtras((x) => ({ ...x, lists: [...x.lists, ...missing.map((a) => ({ id: uid(), title: a.title, items: [], shops: [] }))] }));
   const removeList = (l: List) => {
     withUndo(`the list “${l.title || "Untitled"}”`);
     setExtras((x) => ({ ...x, lists: x.lists.filter((y) => y.id !== l.id) }));
@@ -41,11 +47,14 @@ export function ListsTab() {
 
   /** Add suggested foods to a city's list (making the list if there isn't one). */
   const generateFoods = async (city: string) => {
-    const existing = lists.find((l) => l.title.trim().toLowerCase() === city.toLowerCase());
-    const r = await api<{ foods: { name: string; desc: string }[] }>("/api/food/foods", { method: "POST", body: { city, existing: existing?.items.map((i) => i.text).filter(Boolean) ?? [] } });
+    const area = areaOfList(city);
+    const existing = area ? listFor(area) : lists.find((l) => l.title.trim().toLowerCase() === city.toLowerCase());
+    // a region's list asks for the region and the towns in it you're visiting
+    const where = area?.covers.length ? `${area.title} (including ${area.covers.join(", ")})` : city;
+    const r = await api<{ foods: { name: string; desc: string }[] }>("/api/food/foods", { method: "POST", body: { city: where, existing: existing?.items.map((i) => i.text).filter(Boolean) ?? [] } });
     if (!r.foods.length) return 0;
     setExtras((x) => {
-      const l = x.lists.find((y) => y.title.trim().toLowerCase() === city.toLowerCase());
+      const l = (existing && x.lists.find((y) => y.id === existing.id)) ?? x.lists.find((y) => y.title.trim().toLowerCase() === city.toLowerCase());
       const fresh = r.foods.filter((f) => !l?.items.some((i) => sameFood(i.text, f.name))).map((f) => ({ id: uid(), text: f.name, desc: f.desc, done: false }));
       if (!l) return { ...x, lists: [...x.lists, { id: uid(), title: city, items: fresh, shops: [] }] };
       return { ...x, lists: x.lists.map((y) => (y.id === l.id ? { ...y, items: [...y.items.filter((i) => i.text.trim()), ...fresh] } : y)) };
@@ -90,8 +99,10 @@ export function ListsTab() {
               <button onClick={() => setPanel(panel === "shops" ? null : "shops")} className={cn(btn, panel === "shops" && "ring-2 ring-accent/40")}><Store className="size-4 text-accent" />Find popular shops</button>
             </>
           )}
-          {missing.length > 0 && (
-            <button onClick={addForCities} className={btn}><UtensilsCrossed className="size-4" />Add a list per city ({missing.length})</button>
+          {checking ? (
+            <span className="inline-flex h-10 items-center gap-1.5 px-1 text-xs text-muted"><Loader2 className="size-3.5 animate-spin" />Checking which places belong together…</span>
+          ) : missing.length > 0 && (
+            <button onClick={addForCities} className={btn} title={missing.map((a) => a.covers.length ? `${a.title} (with ${a.covers.join(", ")})` : a.title).join(", ")}><UtensilsCrossed className="size-4" />Add a list per place ({missing.length})</button>
           )}
           <button onClick={() => addList()} className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-accent px-3.5 text-sm font-medium text-accentink hover:brightness-110"><Plus className="size-4" />New list</button>
         </div>
@@ -100,9 +111,9 @@ export function ListsTab() {
       {panel === "foods" && (
         <CityRun
           title="Generate food lists"
-          hint="Adds the foods each city is known for (skipping ones already on its list). Cities without a list get one."
+          hint="Adds the foods each place is known for (skipping ones already on its list). A region also covers the towns in it you visit. Places without a list get one."
           cities={cities}
-          preselect={(c) => { const l = lists.find((x) => x.title.trim().toLowerCase() === c.toLowerCase()); return !l || l.items.filter((i) => i.text.trim()).length < 3; }}
+          preselect={(c) => { const a = areaOfList(c); const l = a && listFor(a); return !l || l.items.filter((i) => i.text.trim()).length < 3; }}
           action="Generate"
           run={async (c) => { const n = await generateFoods(c); return n ? `added ${n}` : "nothing new"; }}
           onClose={() => setPanel(null)}
@@ -125,7 +136,7 @@ export function ListsTab() {
         <div className="rounded-2xl border border-dashed border-line bg-surface p-10 text-center text-sm text-muted">No lists yet.</div>
       ) : (
         <div className="columns-1 gap-4 sm:columns-2 xl:columns-3 [&>*]:mb-4">
-          {lists.map((l) => <ListCard key={l.id} l={l} isFood={food.has(l.id)} setList={setList} removeList={removeList} suggest={fareLookup && food.has(l.id) ? () => generateFoods(l.title.trim()) : undefined} describe={fareLookup && food.has(l.id) ? describe : undefined} />)}
+          {lists.map((l) => <ListCard key={l.id} l={l} isFood={food.has(l.id)} covers={coversFor(l)} setList={setList} removeList={removeList} suggest={fareLookup && food.has(l.id) ? () => generateFoods(l.title.trim()) : undefined} describe={fareLookup && food.has(l.id) ? describe : undefined} />)}
         </div>
       )}
     </div>
@@ -182,8 +193,8 @@ function CityRun({ title, hint, cities, preselect, action, run, after, onClose, 
   );
 }
 
-function ListCard({ l, isFood, setList, removeList, suggest, describe }: {
-  l: List; isFood: boolean;
+function ListCard({ l, isFood, covers, setList, removeList, suggest, describe }: {
+  l: List; isFood: boolean; covers?: string[];
   setList: (id: string, fn: (l: List) => List) => void; removeList: (l: List) => void; suggest?: () => Promise<number>; describe?: (l: List) => Promise<number>;
 }) {
   const { focus, withUndo } = useTrip();
@@ -197,10 +208,10 @@ function ListCard({ l, isFood, setList, removeList, suggest, describe }: {
   const shops = l.shops ?? [];
   const shopsFor = (text: string) => shops.filter((s) => sameFood(s.food, text));
   const other = shops.filter((s) => !l.items.some((i) => i.text.trim() && sameFood(s.food, i.text)));
-  const addItem = (after: number) => setList(l.id, (x) => {
+  const addItem = (after: number) => {
     const it = { id: uid(), text: "", done: false }; focus(`li-${it.id}`);
-    const items = x.items.slice(); items.splice(after + 1, 0, it); return { ...x, items };
-  });
+    setList(l.id, (x) => { const items = x.items.slice(); items.splice(after + 1, 0, it); return { ...x, items }; });
+  };
   const removeShop = (s: Shop) => { withUndo(`“${s.name}”`); setList(l.id, (x) => ({ ...x, shops: (x.shops ?? []).filter((y) => y.id !== s.id) })); };
   const tickShop = (s: Shop, v: boolean) => setList(l.id, (x) => ({ ...x, shops: (x.shops ?? []).map((y) => (y.id === s.id ? { ...y, done: v } : y)) }));
 
@@ -213,6 +224,7 @@ function ListCard({ l, isFood, setList, removeList, suggest, describe }: {
         {total > 0 && <span className="shrink-0 text-xs text-muted">{done}/{total}</span>}
         <IconBtn label="Delete list" onClick={() => removeList(l)} danger className="sm:opacity-0 sm:group-hover/list:opacity-100 sm:focus:opacity-100"><Trash2 className="size-3.5" /></IconBtn>
       </div>
+      {isFood && covers && covers.length > 0 && <p className="-mt-1.5 mb-2 text-xs text-muted">Also covers {covers.join(", ")}</p>}
       <ul className="space-y-0.5">
         {l.items.map((it, idx) => (
           <li key={it.id}>

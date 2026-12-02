@@ -450,15 +450,22 @@ export function mapsDirections(from: string, to: string, mode: TravelMode): stri
 }
 const withCity = (q: string, near: string) => (near && !q.toLowerCase().includes(near.toLowerCase()) ? `${q}, ${near}` : q);
 export const mapsSearch = (q: string, near = "") => `https://www.google.com/maps/search/?${new URLSearchParams({ api: "1", query: withCity(q, near) })}`;
-/** All of a day's (non-optional) spots in order, as one Google Maps route. */
+/** "Hotel", "Go to hotel", "Check in …" or the day's hotel itself: left off the day's map and route. */
+export function isHotelStop(s: string, hotel = ""): boolean {
+  const t = s.trim().toLowerCase();
+  if (!t) return false;
+  if (hotel.trim() && t === hotel.trim().toLowerCase()) return true;
+  return /^(?:(?:go|back|return|head)\s+(?:back\s+)?to\s+)?(?:the\s+|my\s+)?hotel\b/.test(t) || /^check(?:\s|-)?(?:in|out)\b/.test(t);
+}
+/** All of a day's (non-optional) spots in order, as one Google Maps route (without the hotel). */
 export function mapsDayRoute(d: Day): string | null {
   const near = baseCity(d.city);
   const stops: string[] = [];
   for (const e of d.entries) {
-    if (e.kind === "travel") { if (e.to.trim()) stops.push(e.to); continue; }
-    const its = e.items.filter((i) => i.text.trim() && !i.optional);
+    if (e.kind === "travel") { if (e.to.trim() && !isHotelStop(e.to, d.hotel)) stops.push(e.to); continue; }
+    const its = e.items.filter((i) => i.text.trim() && !i.optional && !isHotelStop(i.text, d.hotel));
     if (its.length) stops.push(...its.map((i) => withCity(i.text, near)));
-    else if (e.title.trim()) stops.push(e.title);
+    else if (e.title.trim() && !isHotelStop(e.title, d.hotel)) stops.push(e.title);
   }
   const s = stops.filter((x, i) => x !== stops[i - 1]).slice(0, 10);
   if (s.length < 2) return null;

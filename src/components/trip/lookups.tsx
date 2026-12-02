@@ -4,6 +4,7 @@ import { Clock, Loader2, RefreshCw, Search } from "lucide-react";
 import { api, cn } from "@/lib/client/api";
 import { type Day, type Item, type Travel, baseCity, travelMinutes } from "@/lib/itinerary";
 import { useTrip } from "./context";
+import { dayCities } from "./places";
 import type { FareResult } from "./fare";
 
 /** Rows that aren't places you pay to enter: never looked up. */
@@ -116,19 +117,23 @@ export function useTravelTimes() {
   const { trip, setDays } = useTrip();
   const [state, setState] = useState<{ busy: boolean; msg: string } | null>(null);
   const legs = useMemo(() => trip.days.flatMap((d) => d.entries.flatMap((e) =>
-    e.kind === "travel" && e.from.trim() && e.to.trim() && travelMinutes(e) == null && e.mode !== "flight" ? [{ t: e, city: baseCity(d.city) }] : [])), [trip.days]);
+    e.kind === "travel" && e.from.trim() && e.to.trim() && travelMinutes(e) == null && e.mode !== "flight" ? [{ t: e, city: baseCity(d.city), cities: dayCities(d.city), hotel: d.hotel.trim() }] : [])), [trip.days]);
+  // "Hotel" on its own means that night's hotel, which can actually be found on a map
+  const named = (s: string, hotel: string) => (hotel && /^(the |my |back to (the )?)?hotel$/i.test(s.trim()) ? hotel : s);
 
   const run = async () => {
     if (!legs.length) return;
     setState({ busy: true, msg: "" });
     try {
-      const r = await api<{ results: { minutes: number | null; note: string }[]; error?: string }>("/api/lookup/travel-times", {
-        method: "POST", body: { legs: legs.slice(0, 60).map(({ t, city }) => ({ from: t.from, to: t.to, mode: t.mode, city })) },
+      const r = await api<{ results: { minutes: number | null; note: string }[]; error?: string; source?: "distance" }>("/api/lookup/travel-times", {
+        method: "POST", body: { legs: legs.slice(0, 60).map(({ t, city, cities, hotel }) => ({ from: named(t.from, hotel), to: named(t.to, hotel), mode: t.mode, city, cities: cities.slice(0, 4) })) },
       });
       const byId = new Map<string, number>();
       legs.slice(0, 60).forEach(({ t }, i) => { const m = r.results[i]?.minutes; if (m != null) byId.set(t.id, m); });
       if (byId.size) setDays((ds) => ds.map((d) => ({ ...d, entries: d.entries.map((e) => (e.kind === "travel" && byId.has(e.id) && travelMinutes(e) == null ? { ...e, minutes: byId.get(e.id)!, minutesEstimate: true } as Travel : e)) })));
-      setState({ busy: false, msg: r.error ? `Filled ${byId.size} of ${legs.length}. ${r.error}` : `Filled ${byId.size} of ${legs.length} travel times (estimates, marked ≈)` });
+      const how = r.source === "distance" ? "rough estimates from the distance, marked ≈" : "estimates, marked ≈";
+      const n = Math.min(legs.length, 60);
+      setState({ busy: false, msg: r.error ? `Filled ${byId.size} of ${n} (${how}). ${r.error}` : byId.size ? `Filled ${byId.size} of ${n} travel times (${how}).${byId.size < n ? " The rest couldn't be found on the map: type them in." : ""}` : "Couldn't find these places on the map. Type the times in, or check them on Google Maps." });
     } catch (e) {
       setState({ busy: false, msg: e instanceof Error ? e.message : "Couldn't estimate travel times" });
     }
@@ -137,18 +142,18 @@ export function useTravelTimes() {
   return { legs, state, run };
 }
 
-const btn = "inline-flex h-9 items-center gap-1.5 rounded-xl bg-surface px-3 text-sm font-bold text-accent ring-1 ring-line hover:ring-accent disabled:opacity-70";
+const btn = "inline-flex h-9 whitespace-nowrap items-center gap-1.5 rounded-xl bg-surface px-3 text-sm font-bold text-accent ring-1 ring-line hover:ring-accent disabled:opacity-70";
 
 /** The lookup buttons shown above the itinerary. */
 export function LookupBar({ times = true }: { times?: boolean }) {
   const { fareLookup } = useTrip();
   const p = usePlaceLookup();
   const t = useTravelTimes();
-  if (!fareLookup) return null;
   const s = p.state;
   const busy = !!s && s.done < s.of;
-  const showPlaces = p.missing.length > 0 || !!s;
-  const showRecheck = p.estimates.length > 0 && !s;
+  // price lookups need an AI key; travel times work for everyone (from the distance without one)
+  const showPlaces = fareLookup && (p.missing.length > 0 || !!s);
+  const showRecheck = fareLookup && p.estimates.length > 0 && !s;
   const showTimes = times && (t.legs.length > 0 || !!t.state);
   if (!showPlaces && !showRecheck && !showTimes) return null;
   return (

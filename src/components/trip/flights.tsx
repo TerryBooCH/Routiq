@@ -1,4 +1,5 @@
 "use client";
+import { useState } from "react";
 import { Plane, PlaneLanding, PlaneTakeoff, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/client/api";
 import { type Flight, dayDate, newFlight } from "@/lib/itinerary";
@@ -12,16 +13,19 @@ export function FlightsSection({ leg }: { leg: Flight["leg"] }) {
   const mine = all.filter((f) => f.leg === leg);
   const title = leg === "out" ? "Flight there" : "Flight home";
   const Icon = leg === "out" ? PlaneTakeoff : PlaneLanding;
+  // airline / flight no. / booking ref / notes stay folded away until used, so an empty flight is one short row
+  const [openDetails, setOpenDetails] = useState<Set<string>>(() => new Set());
 
   const iso = (i: number) => dayDate(trip.startDate, i)?.toISOString().slice(0, 10) ?? "";
-  const add = () => setExtras((x) => {
-    const prev = (x.flights ?? []).filter((f) => f.leg === leg).at(-1);
+  const add = () => {
+    const prev = mine.at(-1);
     const date = leg === "out" ? iso(0) : iso(Math.max(0, trip.days.length - 1));
     // a connection starts where the last flight landed
     const f = newFlight(leg, prev ? { airline: prev.airline, from: prev.to, departDate: prev.arriveDate || prev.departDate } : { departDate: date });
     focus(prev ? `flight-no-${f.id}` : `flight-from-${f.id}`);
-    return { ...x, flights: [...(x.flights ?? []), f] };
-  });
+    if (prev) setOpenDetails((o) => new Set(o).add(f.id));
+    setExtras((x) => ({ ...x, flights: [...(x.flights ?? []), f] }));
+  };
   const upd = (id: string, p: Partial<Flight>) => setExtras((x) => ({ ...x, flights: (x.flights ?? []).map((f) => (f.id === id ? { ...f, ...p } : f)) }));
   const remove = (id: string) => { withUndo("a flight"); setExtras((x) => ({ ...x, flights: (x.flights ?? []).filter((f) => f.id !== id) })); };
 
@@ -48,10 +52,17 @@ export function FlightsSection({ leg }: { leg: Flight["leg"] }) {
                 <Lbl label="To"><input value={f.to} onChange={(e) => upd(f.id, { to: e.target.value })} placeholder="e.g. Kansai International T1" maxLength={200} aria-label="Flying to" className={cn(cell, "font-semibold")} /></Lbl>
                 <Lbl label="Departs"><When date={f.departDate} time={f.departTime} onDate={(v) => upd(f.id, { departDate: v })} onTime={(v) => upd(f.id, { departTime: v })} what="Departure" /></Lbl>
                 <Lbl label="Arrives"><When date={f.arriveDate} time={f.arriveTime} onDate={(v) => upd(f.id, { arriveDate: v })} onTime={(v) => upd(f.id, { arriveTime: v })} what="Arrival" /></Lbl>
+                {f.airline || f.number || f.bookingRef || f.notes || openDetails.has(f.id) ? (<>
                 <Lbl label="Airline"><input value={f.airline} onChange={(e) => upd(f.id, { airline: e.target.value })} placeholder="e.g. Singapore Airlines" maxLength={100} aria-label="Airline" className={cell} /></Lbl>
                 <Lbl label="Flight no."><input data-focus={`flight-no-${f.id}`} value={f.number} onChange={(e) => upd(f.id, { number: e.target.value.toUpperCase() })} placeholder="e.g. SQ 618" maxLength={40} aria-label="Flight number" className={cell} /></Lbl>
                 <Lbl label="Booking ref"><input value={f.bookingRef} onChange={(e) => upd(f.id, { bookingRef: e.target.value.toUpperCase() })} placeholder="e.g. 6XK2PL" maxLength={60} aria-label="Booking reference" className={cn(cell, "font-mono tracking-wide")} /></Lbl>
                 <Lbl label="Notes"><AutoText value={f.notes} onChange={(v) => upd(f.id, { notes: v })} placeholder="Seats, baggage, terminal…" label="Flight notes" maxLength={2000} className="text-sm" /></Lbl>
+                </>) : (
+                  <button type="button" onClick={() => { setOpenDetails((o) => new Set(o).add(f.id)); requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-focus="flight-no-${f.id}"]`)?.focus()); }}
+                    className="no-print inline-flex items-center gap-1 justify-self-start rounded-lg px-1.5 py-1 text-xs font-semibold text-muted hover:bg-surface2 hover:text-ink sm:col-span-2 lg:col-span-4">
+                    <Plus className="size-3.5" />Flight no., airline, booking ref &amp; notes
+                  </button>
+                )}
               </div>
               <button onClick={() => remove(f.id)} aria-label="Remove this flight" title="Remove this flight"
                 className="no-print grid size-7 shrink-0 place-items-center rounded-md text-muted hover:bg-bad/10 hover:text-bad sm:opacity-0 sm:group-focus-within/flight:opacity-100 sm:group-hover/flight:opacity-100">

@@ -1,7 +1,7 @@
 "use client";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/client/api";
-import { type Geo, type List, baseCity } from "@/lib/itinerary";
+import { type Geo, type List, isHotelStop } from "@/lib/itinerary";
 import { NOT_A_PLACE } from "./lookups";
 import { useTrip, type TripState } from "./context";
 
@@ -29,16 +29,12 @@ function targets(trip: TripState, onlyDays?: number[]): Target[] {
     if (onlyDays && !onlyDays.includes(di)) return;
     const cs = dayCities(d.city);
     const city = cs[0] ?? "", alts = cs.slice(1);
-    const hotelCity = baseCity(d.city);
-    if (d.hotel.trim() && !fresh(d.hotelGeo, d.hotel, hotelCity)) {
-      const q = d.hotel.trim();
-      out.push({ key: `h:${d.id}`, group: `h:${d.id}`, day: -1, q, city: hotelCity, alts: [], apply: (t, g) => ({ ...t, days: t.days.map((x) => (x.id === d.id && x.hotel.trim() === q ? { ...x, hotelGeo: g ? { ...g, q: geoKey(q, hotelCity) } : null } : x)) }) });
-    }
+    // the hotel isn't put on the map, so it isn't looked up either
     for (const e of d.entries) {
       if (e.kind !== "activity") continue;
       for (const it of e.items) {
         const q = it.text.trim();
-        if (!q || NOT_A_PLACE.test(q) || fresh(it.geo, q, city)) continue;
+        if (!q || NOT_A_PLACE.test(q) || isHotelStop(q, d.hotel) || fresh(it.geo, q, city)) continue;
         out.push({ key: `i:${it.id}`, group: `d:${d.id}`, day: di, q, city, alts, apply: (t, g) => ({ ...t, days: t.days.map((x) => (x.id !== d.id ? x : { ...x, entries: x.entries.map((y) => (y.kind !== "activity" ? y : { ...y, items: y.items.map((z) => (z.id === it.id && z.text.trim() === q ? { ...z, geo: g ? { ...g, q: geoKey(q, city) } : null } : z)) })) })) }) });
       }
     }
@@ -107,4 +103,111 @@ export function useLocate() {
 export function foodLists(trip: TripState): List[] {
   const cities = new Set(trip.days.flatMap((d) => dayCities(d.city)).map((c) => c.toLowerCase()));
   return trip.extras.lists.filter((l) => (l.shops?.length ?? 0) > 0 || cities.has(l.title.trim().toLowerCase()));
+}
+
+/* ------------------------- food areas (no overlapping lists) ------------------------- */
+
+export type PlaceArea = { town: string; region: string; regionKey: string; isRegion: boolean };
+/** A place worth a food list: from a day's city ("day") or a stop named after a town ("stop", e.g. "Uji station"). */
+export type AreaCandidate = { q: string; city: string; from: "day" | "stop" };
+/** One food list's worth of place: `title` names the list; `covers` = smaller places folded into it. */
+export type FoodArea = { key: string; title: string; covers: string[]; names: string[] };
+
+const SUFFIX = /\s+(?:station|stn|city|town|area|centre|center|downtown)$/i;
+const PREFIX = /^(?:explore|visit|walk around|around|day trip to|trip to)\s+/i;
+/** "Uji station" → "Uji", "Explore Kyoto" → "Kyoto" */
+export const cleanTown = (s: string) => s.trim().replace(PREFIX, "").replace(SUFFIX, "").trim();
+export const normPlace = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "")
+  .replace(/\b(prefecture|city|town|village|ward|station|stn)\b/g, " ").replace(/[^\p{L}\p{N}]+/gu, "").trim();
+
+/** Every place in the trip that could get a food list, in trip order: day cities, then stops named like a town. */
+export function areaCandidates(trip: TripState): AreaCandidate[] {
+  const out: AreaCandidate[] = [];
+  const seen = new Set<string>();
+  const add = (q: string, city: string, from: AreaCandidate["from"]) => {
+    const k = normPlace(q);
+    if (!k || seen.has(k)) return;
+    seen.add(k); out.push({ q, city, from });
+  };
+  for (const d of trip.days) {
+    const cs = dayCities(d.city);
+    for (const c of cs) add(c, "", "day");
+    for (const e of d.entries) {
+      if (e.kind !== "activity") continue;
+      const t = cleanTown(e.title.replace(/^alternative plan:?.*/i, ""));
+      // a stop named after a town is one or two words ("Omi-Hachiman", "Gifu city"), not "Arrive and check in to hotel"
+      if (!t || t.split(/\s+/).length > 3 || NOT_A_PLACE.test(t) || isHotelStop(t, d.hotel) || /[→⇄]|->/.test(t)) continue;
+      add(t, cs[0] ?? "", "stop");
+    }
+  }
+  return out;
+}
+
+/**
+ * Group places into food areas that don't overlap. A region on the trip (e.g. Shiga) takes in every town
+ * that lies inside it (Otsu, Omi-Hachiman, Hikone); other towns get their own list (Inuyama, Gifu, Uji);
+ * names for the same town ("Gifu" and "Gifu city") become one. A stop only counts when it is named after
+ * the town it's in (so "Fushimi Inari" doesn't make a list, but "Uji station" does). Places not looked up
+ * yet: day cities keep a list of their own, stops are left out.
+ */
+export function groupAreas(cands: AreaCandidate[], found: Map<string, PlaceArea | null>): FoodArea[] {
+  const areaFor = (c: AreaCandidate) => found.get(normPlace(c.q));
+  // regions named in the trip, titled as you wrote them ("Shiga")
+  const regionTitle = new Map<string, string>();
+  for (const c of cands) { const a = areaFor(c); if (a?.isRegion && a.regionKey && !regionTitle.has(a.regionKey)) regionTitle.set(a.regionKey, cleanTown(c.q)); }
+  const out = new Map<string, FoodArea>();
+  const put = (key: string, title: string, name: string) => {
+    let g = out.get(key);
+    if (!g) { g = { key, title, covers: [], names: [] }; out.set(key, g); }
+    if (!g.names.some((x) => normPlace(x) === normPlace(name))) g.names.push(name);
+    if (normPlace(name) !== normPlace(g.title) && !g.covers.some((x) => normPlace(x) === normPlace(name))) g.covers.push(name);
+  };
+  for (const c of cands) {
+    const a = areaFor(c);
+    const name = cleanTown(c.q);
+    if (!a) { if (c.from === "day") put(`n:${normPlace(c.q)}`, name, name); continue; }
+    if (a.isRegion) { put(`r:${a.regionKey}`, regionTitle.get(a.regionKey)!, name); continue; }
+    const town = a.town || name;
+    const named = normPlace(name).startsWith(normPlace(town)) || normPlace(town).startsWith(normPlace(name));
+    if (c.from === "stop" && !named) continue; // a sight, not a town
+    const region = a.regionKey ? regionTitle.get(a.regionKey) : undefined;
+    if (region) put(`r:${a.regionKey}`, region, name);
+    else put(`t:${normPlace(town)}`, name, name);
+  }
+  return [...out.values()];
+}
+
+/**
+ * The trip's food areas. Places are looked up once (OpenStreetMap, remembered on the server); until
+ * then, and if that fails, each day city is its own area as before.
+ */
+export function useFoodAreas() {
+  const { trip } = useTrip();
+  const cands = useMemo(() => areaCandidates(trip), [trip]);
+  const sig = cands.map((c) => `${normPlace(c.q)}@${normPlace(c.city)}`).join("|");
+  const [found, setFound] = useState<Map<string, PlaceArea | null>>(() => new Map());
+  const [checking, setChecking] = useState(false);
+  useEffect(() => {
+    const todo = cands.filter((c) => !found.has(normPlace(c.q)));
+    if (!todo.length) return;
+    let cancelled = false;
+    setChecking(true);
+    (async () => {
+      let left = todo;
+      for (let round = 0; round < 4 && left.length && !cancelled; round++) { // the server answers what it managed in ~40 s; ask again for the rest
+        try {
+          const r = await api<{ areas: (PlaceArea | null)[]; pending: boolean[] }>("/api/food/areas", { method: "POST", body: { places: left.slice(0, 60).map((c) => ({ q: c.q, city: c.from === "day" ? "" : c.city })) } });
+          if (cancelled) return;
+          const batch = left.slice(0, 60);
+          setFound((m) => { const n = new Map(m); batch.forEach((c, i) => { if (!r.pending[i]) n.set(normPlace(c.q), r.areas[i]); }); return n; });
+          left = [...batch.filter((_, i) => r.pending[i]), ...left.slice(60)];
+          if (r.pending.every(Boolean)) break; // nothing got through (offline?): don't keep hammering
+        } catch { break; }
+      }
+      if (!cancelled) setChecking(false);
+    })();
+    return () => { cancelled = true; setChecking(false); };
+  }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
+  const areas = useMemo(() => groupAreas(cands, found), [cands, found]);
+  return { areas, checking };
 }

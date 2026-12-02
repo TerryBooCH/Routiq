@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, BedDouble, CalendarClock, CircleAlert, ClipboardPaste, MapPin, Plus, Ticket } from "lucide-react";
+import { ArrowRight, BedDouble, CalendarClock, CircleAlert, ClipboardPaste, MapPin, Plus } from "lucide-react";
 import { cn } from "@/lib/client/api";
 import {
   type Day, type Extras, daysBetween, fmtDay, fmtDuration, fmtMoney, fmtRange, fmtTime, stays, todayLocal, travelArrive, toMin,
@@ -155,7 +155,6 @@ function Featured({ t, today }: { t: Trip; today: string | null }) {
       </dl>
       <div className="mt-6 flex flex-wrap gap-2">
         <Link href={`/trips/${t.id}`} className="inline-flex h-11 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-bold text-accentink hover:brightness-110">Open the plan<ArrowRight className="size-4" /></Link>
-        <Link href={`/trips/${t.id}?tab=transport`} className="inline-flex h-11 items-center gap-2 rounded-xl border border-line px-4 text-sm font-semibold hover:bg-surface2"><Ticket className="size-4" />Getting around</Link>
       </div>
     </section>
   );
@@ -176,11 +175,15 @@ function buildAttention(trips: Trip[], today: string | null): Attention[] {
   if (!today) return [];
   const out: Attention[] = [];
   const due = (d: string) => daysBetween(today, d);
-  const when = (n: number) => (n < 0 ? `${-n} day${n === -1 ? "" : "s"} late` : n === 0 ? "Due today" : n === 1 ? "Due tomorrow" : `Due in ${n} days`);
+  const when = (n: number) => (n < 0 ? `${-n} day${n === -1 ? "" : "s"} late` : n === 0 ? "Due today" : n === 1 ? "Due tomorrow" : n > 60 ? `Due in ${Math.round(n / 30)} months` : `Due in ${n} days`);
   for (const t of trips) {
+    // to-dos without a date only matter once the trip is getting close (or has no dates yet to tell)
+    const startsIn = t.startDate ? due(t.startDate) : null;
+    const soonish = startsIn == null || startsIn <= 45;
     for (const td of t.extras.todos) {
       if (td.done || !td.text.trim()) continue;
       const n = td.due ? due(td.due) : null;
+      if (n == null && !soonish) continue;
       out.push({ key: `${t.id}-${td.id}`, title: td.text, sub: `${t.title}${n != null ? ` · ${when(n)}` : ""}`, href: `/trips/${t.id}?tab=todo`,
         tone: n != null && n < 0 ? "bad" : n != null && n <= 7 ? "warn" : "muted", icon: <CalendarClock className="size-4" />, sort: n ?? 9999 });
     }
@@ -188,7 +191,7 @@ function buildAttention(trips: Trip[], today: string | null): Attention[] {
       out.push({ key: `${t.id}-closed-${c.day}-${c.place}`, title: `${c.place} is ${c.why[0].toLowerCase()}${c.why.slice(1)} that day`, sub: `${t.title} · planned for ${fmtDay(new Date(Date.parse(`${t.startDate}T00:00:00Z`) + c.day * 86_400_000), { weekday: "short", day: "numeric", month: "short" })}`,
         href: `/trips/${t.id}#day-${c.day + 1}`, tone: "bad", icon: <CircleAlert className="size-4" />, sort: -900 });
     }
-    if (t.clashes > 0) out.push({ key: `${t.id}-clash`, title: `${t.clashes} timing clash${t.clashes > 1 ? "es" : ""} in your plan`, sub: t.title, href: `/trips/${t.id}`, tone: "bad", icon: <CircleAlert className="size-4" />, sort: -1000 });
+    if (t.clashes > 0) out.push({ key: `${t.id}-clash`, title: `${t.clashes} timing clash${t.clashes > 1 ? "es" : ""} in your plan`, sub: `${t.title}${t.firstClashDay >= 0 ? ` · first on day ${t.firstClashDay + 1}` : ""}`, href: `/trips/${t.id}${t.firstClashDay >= 0 ? `#day-${t.firstClashDay + 1}` : ""}`, tone: "bad", icon: <CircleAlert className="size-4" />, sort: -1000 });
   }
   return out.sort((a, b) => a.sort - b.sort);
 }

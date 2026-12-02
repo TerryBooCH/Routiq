@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { BedDouble, Expand, ExternalLink, Loader2, MapPin as MapPinIcon, Pencil, TriangleAlert, X } from "lucide-react";
 import { cn } from "@/lib/client/api";
 import {
-  type Day, MODE_LABEL, travelArrive, baseCity, closedOn, dayDate, fmtDay, fmtDuration, fmtMoney, fmtTime, mapsDayRoute, mapsSearch, travelMinutes,
+  type Day, MODE_LABEL, travelArrive, closedOn, isHotelStop, dayDate, fmtDay, fmtDuration, fmtMoney, fmtTime, mapsDayRoute, mapsSearch, travelMinutes,
 } from "@/lib/itinerary";
 import { useTrip } from "./context";
 import { ModeIcon } from "@/components/mode-icon";
@@ -48,16 +48,15 @@ function DayCard({ d, i, locating, onEdit }: { d: Day; i: number; locating: bool
   const [big, setBig] = useState(false);
   const date = dayDate(trip.startDate, i);
   const city = dayCities(d.city)[0] ?? "";
-  const hotelCity = baseCity(d.city);
 
   // number the day's located places in visiting order; flag ones far from the rest (probably the wrong place)
   const numbered = new Map<string, number>();
   const pins: MapPin[] = [];
-  const located = d.entries.flatMap((e) => (e.kind === "activity" ? e.items.filter((it) => it.geo && fresh(it.geo, it.text, city)).map((it) => ({ id: it.id, lat: it.geo!.lat, lng: it.geo!.lng, fixed: !!it.geo!.fixed })) : []));
+  const located = d.entries.flatMap((e) => (e.kind === "activity" ? e.items.filter((it) => it.geo && fresh(it.geo, it.text, city) && !isHotelStop(it.text, d.hotel)).map((it) => ({ id: it.id, lat: it.geo!.lat, lng: it.geo!.lng, fixed: !!it.geo!.fixed })) : []));
   const far = outliers(located);
   for (const l of located) if (l.fixed) far.delete(l.id); // you placed it yourself
   for (const e of d.entries) if (e.kind === "activity") for (const it of e.items) {
-    if (it.geo && fresh(it.geo, it.text, city)) {
+    if (it.geo && fresh(it.geo, it.text, city) && !isHotelStop(it.text, d.hotel)) {
       const n = numbered.size + 1; numbered.set(it.id, n);
       pins.push({ lat: it.geo.lat, lng: it.geo.lng, kind: "place", n, label: it.text.trim(), sub: [e.time && fmtTime(e.time, fmt), e.title].filter(Boolean).join(" · "), approx: it.geo.approx && !it.geo.fixed, warn: far.has(it.id) });
     }
@@ -68,12 +67,11 @@ function DayCard({ d, i, locating, onEdit }: { d: Day; i: number; locating: bool
     setTrip((t) => ({ ...t, days: t.days.map((x) => (x.id !== d.id ? x : { ...x, entries: x.entries.map((y) => (y.kind !== "activity" ? y : { ...y, items: y.items.map((z) => (z.id === itemId ? { ...z, geo: { lat: p.lat, lng: p.lng, q: geoKey(text, city), approx: false, fixed: true } } : z)) })) })) }));
     setFixing(null);
   };
-  if (d.hotelGeo && fresh(d.hotelGeo, d.hotel, hotelCity)) pins.push({ lat: d.hotelGeo.lat, lng: d.hotelGeo.lng, kind: "hotel", label: d.hotel, sub: "Hotel", approx: d.hotelGeo.approx });
   const route = mapsDayRoute(d);
   const travelMins = d.entries.reduce((n, e) => n + (e.kind === "travel" ? travelMinutes(e) ?? 0 : 0), 0);
 
   return (
-    <section id={`card-day-${i + 1}`} className="overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
+    <section id={`card-day-${i + 1}`} className="scroll-mt-40 overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface2/50 px-4 py-3">
         <span className="font-display text-2xl leading-none">Day {i + 1}</span>
         <span className="text-sm font-semibold">{fmtDay(date, { weekday: "short", day: "numeric", month: "short" })}</span>

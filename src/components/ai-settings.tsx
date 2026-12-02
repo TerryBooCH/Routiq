@@ -48,7 +48,7 @@ export function AiSettingsSection({ flash }: { flash: (m: string) => void }) {
 
   return (
     <>
-      <Row label="AI for price lookups" hint="Searches the web for adult entry prices and fares. If the chosen one has no keys, the other is used.">
+      <Row label="AI for lookups" hint="Finds adult entry prices, opening days and fares, and estimates travel times. Without a key, travel times are worked out from the distance instead. If the chosen one has no keys, the other is used.">
         <Segmented value={v.provider} onChange={(p) => { setTab(p); setCheck(null); void save({ provider: p }); }} options={AI_PROVIDERS.map((p) => ({ value: p.id, label: p.name }))} />
       </Row>
 

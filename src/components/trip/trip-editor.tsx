@@ -3,26 +3,27 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft, ArrowRight, Check, ClipboardCopy, CloudOff, CopyPlus, Loader2, MapPin, MoreHorizontal, Printer, Trash2, UtensilsCrossed, ListChecks, CalendarDays, TrainFront, Share2, Wallet, Undo2,
+  ArrowLeft, ArrowRight, Check, ClipboardCopy, CloudOff, CopyPlus, Loader2, MapPin, MoreHorizontal, Printer, Trash2, UtensilsCrossed, ListChecks, CalendarDays, Share2, Wallet, Undo2, TriangleAlert,
 } from "lucide-react";
 import { ApiError, api, cn } from "@/lib/client/api";
 import { merge3 } from "@/lib/merge";
 import { removeOffline, saveOffline } from "@/lib/client/offline";
 import { CostsTab } from "./costs";
-import { type Day, type Extras, costs, fmtDuration, fmtMoney, fmtRange, liftFlights, stays, toHtmlTable, toPlainText, travelMinutes } from "@/lib/itinerary";
+import { type Day, type Extras, analyseDay, costs, fmtDuration, fmtMoney, fmtRange, liftFlights, stays, toHtmlTable, toPlainText, travelMinutes } from "@/lib/itinerary";
 import { usePrefs } from "@/components/prefs";
 import { TripContext, type TripState } from "./context";
 import { ItineraryTab } from "./itinerary";
-import { TransportTab } from "./transport";
 import { TodoTab } from "./todos";
 import { ListsTab } from "./lists";
 import { ShareDialog } from "./share";
 
+/** A day in whichever itinerary view is showing (table row or day-by-day card). */
+const dayEl = (n: number) => document.getElementById(`day-${n}`) ?? document.getElementById(`card-day-${n}`);
+
 type SaveState = "saved" | "dirty" | "saving" | "error";
-type Tab = "itinerary" | "transport" | "costs" | "todo" | "lists";
+type Tab = "itinerary" | "costs" | "todo" | "lists";
 const TABS: { id: Tab; label: string; short: string; icon: typeof CalendarDays }[] = [
   { id: "itinerary", label: "Itinerary", short: "Plan", icon: CalendarDays },
-  { id: "transport", label: "Getting around", short: "Transport", icon: TrainFront },
   { id: "costs", label: "Costs", short: "Costs", icon: Wallet },
   { id: "todo", label: "To-do", short: "To-do", icon: ListChecks },
   { id: "lists", label: "Food & lists", short: "Food", icon: UtensilsCrossed },
@@ -40,6 +41,7 @@ export function TripEditor({ id, initial, initialTab, initialUpdatedAt, fareLook
   const [undo, setUndo] = useState<{ label: string; snapshot: TripState } | null>(null);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingFocus = useRef<string | null>(null);
+  const lastClash = useRef(-1);
 
   const setTab = (t: Tab) => {
     setTabState(t);
@@ -147,7 +149,7 @@ export function TripEditor({ id, initial, initialTab, initialUpdatedAt, fareLook
   const cur = trip.extras.currency || prefs.currency;
   const goToDay = useCallback((i: number) => {
     setTab("itinerary");
-    requestAnimationFrame(() => document.getElementById(`day-${i + 1}`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    requestAnimationFrame(() => dayEl(i + 1)?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   /** Call right before removing something: remembers the trip as it is, and offers Undo for 10 seconds. */
   const withUndo = useCallback((label: string) => {
@@ -176,7 +178,7 @@ export function TripEditor({ id, initial, initialTab, initialUpdatedAt, fareLook
   // jump to #day-N from links
   useEffect(() => {
     const m = /^#day-(\d+)$/.exec(location.hash);
-    if (m) requestAnimationFrame(() => document.getElementById(`day-${m[1]}`)?.scrollIntoView({ block: "start" }));
+    if (m) requestAnimationFrame(() => dayEl(Number(m[1]))?.scrollIntoView({ block: "start" }));
   }, []);
 
   /* ---------- derived ---------- */
@@ -185,6 +187,9 @@ export function TripEditor({ id, initial, initialTab, initialUpdatedAt, fareLook
   const travelMin = legs.reduce((n, l) => n + (l.kind === "travel" ? travelMinutes(l) ?? 0 : 0), 0);
   const c = costs(trip.days);
   const openTodos = trip.extras.todos.filter((t) => !t.done && t.text.trim()).length;
+  // timing clashes anywhere in the trip, so they can be found without scrolling through every day
+  const clashDays = useMemo(() => trip.days.flatMap((d, i) => { const n = analyseDay(d.entries).filter((g) => g?.kind === "clash").length; return n ? [{ i, n }] : []; }), [trip.days]);
+  const clashCount = clashDays.reduce((n, x) => n + x.n, 0);
 
   /* ---------- actions ---------- */
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 2800); };
@@ -204,6 +209,7 @@ export function TripEditor({ id, initial, initialTab, initialUpdatedAt, fareLook
     }
     flash("Copied! Paste it into Google Docs and it becomes your 2-column table.");
   }
+  function print() { setTab("itinerary"); setTimeout(() => window.print(), 50); }
   async function duplicate() {
     await flush();
     try { const r = await api<{ id: string }>(`/api/plans/${id}/duplicate`, { method: "POST" }); router.push(`/trips/${r.id}`); router.refresh(); }
@@ -220,20 +226,21 @@ export function TripEditor({ id, initial, initialTab, initialUpdatedAt, fareLook
       <div className="page-enter mx-auto max-w-[1200px] px-5 pb-24 pt-5 sm:px-6 sm:pt-6">
         <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} tripId={id} initialToken={shareToken} />
         {/* header */}
-        <div className="no-print mb-3 flex flex-wrap items-center gap-2">
-          <Link href="/trips" className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-sm text-muted hover:bg-surface2 hover:text-ink"><ArrowLeft className="size-4" />My trips</Link>
+        <div className="no-print mb-3 flex items-center gap-2">
+          <Link href="/trips" className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm text-muted hover:bg-surface2 hover:text-ink" aria-label="Back to my trips"><ArrowLeft className="size-4" /><span className="hidden sm:inline">My trips</span></Link>
           <SaveBadge state={save} error={saveError} onRetry={flush} />
-          <div className="ml-auto flex items-center gap-2">
-            <button onClick={() => setShareOpen(true)} className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-3.5 text-sm font-semibold hover:bg-surface2" title="Get a link others can open to see this trip">
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <button onClick={() => setShareOpen(true)} className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-sm font-semibold hover:bg-surface2 sm:px-3.5" title="Get a link others can open to see this trip">
               <Share2 className="size-4" /><span className="hidden sm:inline">Share</span>
             </button>
-            <button onClick={copyForDocs} className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-3.5 text-sm font-semibold hover:bg-surface2" title="Copy as a table you can paste into Google Docs">
-              <ClipboardCopy className="size-4" /><span className="hidden sm:inline">Copy for Google Docs</span><span className="sm:hidden">Copy</span>
+            <button onClick={copyForDocs} className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-sm font-semibold hover:bg-surface2 sm:px-3.5" title="Copy as a table you can paste into Google Docs">
+              <ClipboardCopy className="size-4" /><span className="hidden sm:inline">Copy for Google Docs</span><span className="sr-only sm:hidden">Copy for Google Docs</span>
             </button>
-            <button onClick={() => { setTab("itinerary"); setTimeout(() => window.print(), 50); }} className="grid size-10 place-items-center rounded-xl border border-line bg-surface hover:bg-surface2" title="Print / save as PDF" aria-label="Print or save as PDF">
+            <button onClick={print} className="hidden size-10 place-items-center rounded-xl border border-line bg-surface hover:bg-surface2 sm:grid" title="Print / save as PDF" aria-label="Print or save as PDF">
               <Printer className="size-4" />
             </button>
             <Menu items={[
+              { label: "Print / save as PDF", icon: Printer, onClick: print },
               { label: "Make a copy", icon: CopyPlus, onClick: duplicate },
               { label: "Delete trip", icon: Trash2, onClick: remove, danger: true },
             ]} />
@@ -262,11 +269,14 @@ export function TripEditor({ id, initial, initialTab, initialUpdatedAt, fareLook
           {fmtRange(trip.startDate, trip.days.length) || "No dates yet"} · {trip.days.length} day{trip.days.length === 1 ? "" : "s"}
           {travelMin > 0 && <> · {fmtDuration(travelMin)} on the move</>}
           {c.total > 0 && <> · {fmtMoney(c.total, cur)} in entry prices</>}
+          {clashCount > 0 && prefs.showGaps && <> · <button onClick={() => { const next = clashDays.find((x) => x.i > lastClash.current) ?? clashDays[0]; lastClash.current = next.i; goToDay(next.i); }}
+            className="inline-flex items-center gap-1 rounded-md font-semibold text-bad hover:underline" title="Go to the next day with a timing clash">
+            <TriangleAlert className="size-3.5" />{clashCount} timing clash{clashCount > 1 ? "es" : ""}{clashDays.length > 1 ? ` on ${clashDays.length} days` : ` on day ${clashDays[0].i + 1}`}</button></>}
         </p>
         {st.length > 0 && (
-          <nav aria-label="Where you'll stay" className="no-print mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm">
+          <nav aria-label="Where you'll stay" className="no-scrollbar no-print -mx-5 mt-2 flex items-center gap-x-1.5 gap-y-1 overflow-x-auto px-5 text-sm sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
             {st.map((s, k) => (
-              <span key={k} className="inline-flex items-center gap-1.5">
+              <span key={k} className="inline-flex shrink-0 items-center gap-1.5">
                 {k > 0 && <ArrowRight className="size-3.5 text-muted" aria-hidden />}
                 <button onClick={() => goToDay(s.from)} className="inline-flex items-center gap-1 rounded-lg px-1 py-0.5 font-semibold hover:bg-surface2" title={s.hotel ? `Staying at ${s.hotel}` : undefined}>
                   <MapPin className="size-3.5 text-sage" />{s.city || "?"}<span className="font-normal text-muted">{s.nights} night{s.nights > 1 ? "s" : ""}</span>
@@ -278,9 +288,9 @@ export function TripEditor({ id, initial, initialTab, initialUpdatedAt, fareLook
 
         {/* tabs */}
         <div className="no-print sticky top-14 z-20 -mx-5 mt-4 border-b border-line bg-bg/90 px-5 backdrop-blur sm:-mx-6 sm:px-6 md:top-0">
-          <div role="tablist" aria-label="Trip sections" className="grid grid-cols-5 lg:flex lg:gap-1">
+          <div role="tablist" aria-label="Trip sections" className="grid grid-cols-4 lg:flex lg:gap-1">
             {TABS.map((t) => {
-              const badge = t.id === "transport" ? (legs.length ? String(legs.length) : "") : t.id === "todo" ? (openTodos ? String(openTodos) : "") : t.id === "lists" ? (trip.extras.lists.length ? String(trip.extras.lists.length) : "") : "";
+              const badge = t.id === "todo" ? (openTodos ? String(openTodos) : "") : t.id === "lists" ? (trip.extras.lists.length ? String(trip.extras.lists.length) : "") : "";
               return (
                 <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
                   aria-label={t.label}
@@ -301,7 +311,6 @@ export function TripEditor({ id, initial, initialTab, initialUpdatedAt, fareLook
 
         <div className="mt-5">
           {tab === "itinerary" && <ItineraryTab />}
-          {tab === "transport" && <TransportTab />}
           {tab === "costs" && <CostsTab />}
           {tab === "todo" && <TodoTab />}
           {tab === "lists" && <ListsTab />}
@@ -323,12 +332,12 @@ export function TripEditor({ id, initial, initialTab, initialUpdatedAt, fareLook
 function SaveBadge({ state, error, onRetry }: { state: SaveState; error: string | null; onRetry: () => void }) {
   if (state === "error") return (
     <button onClick={onRetry} className="inline-flex items-center gap-1.5 rounded-lg bg-bad/10 px-2.5 py-1 text-xs text-bad" title={error ?? ""}>
-      <CloudOff className="size-3.5" />Not saved. Tap to retry
+      <CloudOff className="size-3.5" />Not saved<span className="hidden sm:inline">. Tap to retry</span>
     </button>
   );
   return (
     <span className="inline-flex items-center gap-1.5 text-xs text-muted" aria-live="polite">
-      {state === "saved" ? <><Check className="size-3.5 text-good" />All changes saved</> : <><Loader2 className="size-3.5 animate-spin" />Saving…</>}
+      {state === "saved" ? <><Check className="size-3.5 text-good" /><span className="hidden sm:inline">All changes saved</span><span className="sm:hidden">Saved</span></> : <><Loader2 className="size-3.5 animate-spin" />Saving…</>}
     </span>
   );
 }

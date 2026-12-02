@@ -7,7 +7,12 @@ export function Dialog({ open, onClose, title, children, wide, footer }: { open:
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current; if (!d) return;
-    if (open && !d.open) d.showModal();
+    if (open && !d.open) {
+      d.showModal();
+      // showModal focuses the first button (the close X); start in the field the dialog asks for instead
+      const first = d.querySelector<HTMLElement>("[data-autofocus]") ?? d.querySelector<HTMLElement>("input:not([type=hidden]):not([type=file]):not([disabled]), textarea, select, [contenteditable]");
+      first?.focus();
+    }
     if (!open && d.open) d.close();
   }, [open]);
   return (

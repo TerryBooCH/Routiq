@@ -9,7 +9,7 @@ import { cn } from "@/lib/client/api";
 import {
   type Activity, type Day, type Entry, type Gap, type Item, type Travel, type TravelMode,
   MODE_LABEL, TRAVEL_MODES, analyseDay, baseCity, closedOn, dayDate, fmtDay, isLastDay, fmtDuration, fmtTime, lastPlace, mapsDayRoute, mapsDirections, mapsSearch,
-  newActivity, newDay, newItem, newTravel, nextStart, sortByTime, travelArrive, travelMinutes, uid,
+  entryEnd, newActivity, newDay, newItem, newTravel, nextStart, sortByTime, travelArrive, travelMinutes, uid,
 } from "@/lib/itinerary";
 import { AutoText, AutoWidth, DurationField, IconBtn, MoneyField, TimeField, cell } from "@/components/fields";
 import { Menu } from "./trip-editor";
@@ -28,16 +28,19 @@ export function ItineraryTab() {
   const [view, setViewState] = useState<"table" | "days">("table");
   useEffect(() => { try { if (localStorage.getItem("routiq:itineraryView") === "days") setViewState("days"); } catch { /* ignore */ } }, []);
   const setView = (v: "table" | "days") => { setViewState(v); try { localStorage.setItem("routiq:itineraryView", v); } catch { /* ignore */ } };
-  const addDay = (after = days.length - 1) => setDays((ds) => {
-    const prev = ds[after];
-    const atEnd = after === ds.length - 1;
+  const addDay = (after = days.length - 1) => {
+    // made outside the state update: React may run updaters twice, and focus must point at the day that's kept
+    const prev = days[after];
+    const atEnd = after === days.length - 1;
     // a new last day is usually the flight home: no hotel. The day before it keeps sleeping where you were.
     const d = newDay(prev ? baseCity(prev.city) : "", atEnd ? "" : prev?.hotel ?? "");
     focus(`city-${d.id}`);
+    setDays((ds) => {
     const a = ds.slice();
     if (atEnd && prev && !prev.hotel.trim() && ds[after - 1]?.hotel.trim()) a[after] = { ...prev, hotel: ds[after - 1].hotel };
     a.splice(after + 1, 0, d); return a;
-  });
+    });
+  };
 
   return (
     <div>
@@ -50,7 +53,7 @@ export function ItineraryTab() {
             </button>
           ))}
         </div>
-        <div className="min-w-0 flex-1"><LookupBar /></div>
+        <div className="min-w-0 flex-1 basis-56"><LookupBar /></div>
       </div>
 
       <div className="mb-3"><FlightsSection leg="out" /></div>
@@ -89,17 +92,18 @@ function DayRow({ day: d, index: i, onInsertAfter }: { day: Day; index: number; 
   const lastDay = isLastDay(trip.days, i);
   const [wantBed, setWantBed] = useState(false);
 
-  const insertEntry = (at: number, kind: "activity" | "travel") => setDay((day) => {
-    const prev = day.entries[at - 1];
+  const insertEntry = (at: number, kind: "activity" | "travel") => {
+    const prev = d.entries[at - 1];
+    // start when the previous row ends; if it has no end time, leave the time for you to fill in
+    const start = prev ? entryEnd(prev) : "";
     let e: Entry;
-    if (kind === "activity") { e = newActivity(nextStart(prev)); focus(`title-${e.id}`); }
+    if (kind === "activity") { e = newActivity(start); focus(`title-${e.id}`); }
     else {
-      const from = lastPlace(prev) || (at === 0 ? (day.hotel || prevCity) : "");
-      e = newTravel(nextStart(prev), from, defaultMode); focus(from ? `to-${e.id}` : `from-${e.id}`);
+      const from = lastPlace(prev) || (at === 0 ? (d.hotel || prevCity) : "");
+      e = newTravel(start, from, defaultMode); focus(from ? `to-${e.id}` : `from-${e.id}`);
     }
-    const entries = day.entries.slice(); entries.splice(at, 0, e);
-    return { ...day, entries };
-  });
+    setDay((day) => { const entries = day.entries.slice(); entries.splice(Math.min(at, entries.length), 0, e); return { ...day, entries }; });
+  };
   const removeDay = () => {
     withUndo(`${fmtDay(date) || `Day ${i + 1}`}${d.city ? ` (${d.city})` : ""}`);
     setDays((ds) => ds.filter((_, j) => j !== i));
@@ -221,16 +225,16 @@ function BlockRow({ e, day, date, first, last, set, remove, moveBy, insertTravel
   const [noteOpen, setNoteOpen] = useState(false);
   const near = baseCity(day.city);
 
-  const addItem = (after: number) => set((x) => {
+  const addItem = (after: number) => {
     const it = newItem(); focus(`item-${it.id}`);
-    const items = x.items.slice(); items.splice(after + 1, 0, it); return { ...x, items };
-  });
+    set((x) => { const items = x.items.slice(); items.splice(after + 1, 0, it); return { ...x, items }; });
+  };
   const setItem = (id: string, patch: Partial<Item>) => set((x) => ({ ...x, items: x.items.map((it) => (it.id === id ? { ...it, ...patch } : it)) }));
-  const removeItem = (idx: number) => set((x) => {
-    const prev = x.items[idx - 1];
-    focus(prev ? `item-${prev.id}` : `title-${x.id}`);
-    return { ...x, items: x.items.filter((_, k) => k !== idx) };
-  });
+  const removeItem = (idx: number) => {
+    const prev = e.items[idx - 1];
+    focus(prev ? `item-${prev.id}` : `title-${e.id}`);
+    set((x) => ({ ...x, items: x.items.filter((_, k) => k !== idx) }));
+  };
 
   return (
     <div className="group/entry grid grid-cols-[4.25rem_1fr_auto] items-start gap-x-1.5 rounded-xl px-1 py-1 hover:bg-surface2/40 sm:grid-cols-[5rem_1fr_auto] sm:px-2">

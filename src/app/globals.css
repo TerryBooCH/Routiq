@@ -55,6 +55,11 @@ dialog[open] { animation: rise .2s ease-out both; }
 
 
 /* ---- Itinerary table ---- (in a layer so Tailwind width utilities can override) */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+
 @layer components {
 .cell-input { width: 100%; background: transparent; border-radius: 6px; padding: 2px 6px; margin: 0 -6px; border: 1px solid transparent; }
 .cell-input:hover { background: var(--surface-2); }

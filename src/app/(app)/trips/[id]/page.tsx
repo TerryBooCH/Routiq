@@ -6,7 +6,7 @@ import { TripEditor } from "@/components/trip/trip-editor";
 import { aiAvailable } from "@/server/ai";
 
 export const dynamic = "force-dynamic";
-const TABS = ["itinerary", "transport", "costs", "todo", "lists"] as const;
+const TABS = ["itinerary", "costs", "todo", "lists"] as const; // an old ?tab=transport link opens the itinerary
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const user = await getUser();

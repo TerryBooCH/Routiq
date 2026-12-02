@@ -53,6 +53,18 @@ async function nominatim(q: string, near?: Point): Promise<Point | null> {
   return pts.filter((p) => !near || distanceKm(p, near) <= MAX_KM).sort((a, b) => (b.importance ?? 0) - (a.importance ?? 0))[0] ?? null;
 }
 
+/** Raw Nominatim search with each result's address parts (rate limited like the rest). */
+export type NominatimHit = { lat: string; lon: string; name?: string; addresstype?: string; importance?: number; address?: Record<string, string> };
+export async function nominatimDetailed(q: string, limit = 5): Promise<NominatimHit[]> {
+  await slot(Number(process.env.NOMINATIM_GAP_MS ?? 1100), () => nominatimNext, (n) => (nominatimNext = n));
+  const u = new URL("/search", NOMINATIM());
+  u.searchParams.set("q", q); u.searchParams.set("format", "jsonv2"); u.searchParams.set("limit", String(limit));
+  u.searchParams.set("addressdetails", "1"); u.searchParams.set("accept-language", "en");
+  const r = await fetch(u.toString(), { headers: { "user-agent": UA, referer: "https://routiq-9i17.onrender.com" }, signal: AbortSignal.timeout(12_000) });
+  if (!r.ok) throw new Error(`nominatim ${r.status}`);
+  return await r.json() as NominatimHit[];
+}
+
 async function photon(q: string, near?: Point): Promise<Point | null> {
   await slot(Number(process.env.PHOTON_GAP_MS ?? 250), () => photonNext, (n) => (photonNext = n));
   const u = new URL("/api/", PHOTON());

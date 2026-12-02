@@ -72,13 +72,16 @@ describe("importing the Japan Google Doc (plain text)", () => {
     expect(bus.link).toContain("willer-travel.com");
     expect(bus.arrive).toBe("22:10");
     expect(travelArrive(bus)).toBe("22:10");
-    expect(r.warnings.join(" ")).toMatch(/appears twice/);
+    expect(r.warnings.join(" ")).toMatch(/Sat 25 Dec appears twice/);
   });
 
   it("reads the to-do list and the food lists", () => {
     const r = trip();
     expect(r.extras.todos[0]).toMatchObject({ text: "Osaka to Nagoya", cost: 4400 });
-    expect(r.extras.todos.find((t) => t.text.startsWith("Book Buses"))?.due).toBe("2026-11-28");
+    // "28 Nov" is a month before a trip that starts 24 Dec 2027, not a date already gone in 2026
+    expect(r.startDate).toBe("2027-12-24");
+    expect(r.extras.todos.find((t) => t.text.startsWith("Book Buses"))?.due).toBe("2027-11-28");
+    expect(r.extras.todos.find((t) => t.text.startsWith("Book Kyoto"))?.due).toBe("2027-12-01");
     expect(r.extras.lists.map((l) => l.title)).toEqual(["Otsu", "Nagoya"]);
     expect(r.extras.lists[1].items.map((i) => i.text)).toContain("Miso katsu");
     const last = r.days[r.days.length - 1];
@@ -97,5 +100,15 @@ describe("importing the Japan Google Doc (plain text)", () => {
     const d = trip().days[4]; // 28 Dec
     expect(analyseDay(d.entries).filter(Boolean).length).toBeGreaterThanOrEqual(0);
     expect(stays(trip().days).length).toBeGreaterThan(3);
+  });
+});
+
+describe("to-do dates", () => {
+  it("puts a to-do date without a year on or before the first day of the trip", async () => {
+    const { dueYear } = await import("@/lib/import");
+    expect(dueYear({ m: 10, d: 28 }, "2027-12-24", NOW)).toBe("2027-11-28");
+    expect(dueYear({ m: 11, d: 20 }, "2028-01-03", NOW)).toBe("2027-12-20"); // across new year
+    expect(dueYear({ m: 0, d: 3 }, "2028-01-03", NOW)).toBe("2028-01-03"); // the first day itself
+    expect(dueYear({ m: 10, d: 28, y: 2030 }, "2027-12-24", NOW)).toBe("2030-11-28"); // a year written out wins
   });
 });

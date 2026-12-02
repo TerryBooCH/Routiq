@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Route } from "lucide-react";
 import { api } from "@/lib/client/api";
@@ -11,14 +11,20 @@ export default function LoginPage() {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const modeRef = useRef(mode); modeRef.current = mode;
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); setBusy(true); setError(null);
     const f = new FormData(e.currentTarget);
+    const sent = mode;
     try {
       await api(`/api/auth/${mode}`, { body: { email: f.get("email"), password: f.get("password"), ...(mode === "register" ? { name: f.get("name") } : {}) } });
       router.replace("/"); router.refresh();
-    } catch (err) { setError(err instanceof Error ? err.message : "Something went wrong"); setBusy(false); }
+    } catch (err) {
+      // switched between sign in / create account while waiting: that answer is about the other form
+      if (modeRef.current === sent) setError(err instanceof Error ? err.message : "Something went wrong");
+      setBusy(false);
+    }
   }
 
   return (

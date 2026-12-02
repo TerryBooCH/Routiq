@@ -1,6 +1,9 @@
 /**
- * Typical travel times for legs that have no duration yet, estimated by the AI in one request per
- * 12 legs (no web search needed) and remembered in PriceCache for 30 days. Always shown as estimates.
+ * Typical travel times for legs that have no duration yet. Always shown as estimates (≈).
+ *   - with an AI key: the AI estimates them, one request per 12 legs (no web search needed), remembered
+ *     in PriceCache for 30 days
+ *   - without one (or when every key fails): worked out from the distance between the two places, found
+ *     on OpenStreetMap, at a typical speed for the way of travelling. Free, rougher.
  */
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -8,8 +11,11 @@ import { log } from "@/lib/log";
 import { MODE_LABEL, type TravelMode } from "@/lib/itinerary";
 import { AllKeysFailed, ask } from "@/server/ai";
 import { parseArray } from "@/server/prices";
+import { distanceKm } from "@/lib/geo";
+import { geocode, type GeoQuery, type Point } from "@/server/geo";
 
-export type Leg = { from: string; to: string; mode: TravelMode; city: string };
+/** city = where the ride happens; cities = every city of that day (e.g. ["Nagoya", "Takayama"]) */
+export type Leg = { from: string; to: string; mode: TravelMode; city: string; cities?: string[] };
 export type LegTime = { minutes: number | null; note: string };
 
 const BATCH = 12;
@@ -59,4 +65,66 @@ export async function estimateTimes(ai: unknown, legs: Leg[]): Promise<{ results
   }
   keys.forEach((k, i) => { if (!results[i]) results[i] = results[keys.indexOf(k)] ?? null; });
   return { results: results.map((r) => r ?? { minutes: null, note: "" }), requests, error };
+}
+
+/* ------------------------- free: from the distance ------------------------- */
+
+/**
+ * Typical door-to-door minutes for a straight-line distance. Roads and rails wind, so ground distance
+ * is taken as 1.3x the straight line; each mode adds a fixed allowance for getting to the stop and
+ * waiting. Rounded to 5 minutes. null when the two places are the same spot or it's a flight.
+ */
+export function minutesForDistance(km: number, mode: TravelMode): number | null {
+  if (!Number.isFinite(km) || km < 0.1 || mode === "flight") return null;
+  const road = km * 1.3;
+  const t = (extra: number, kmh: number, dist = road) => extra + (dist / kmh) * 60;
+  let m: number;
+  switch (mode) {
+    case "walk": m = t(0, 4.5); break;
+    case "subway": m = t(8, 30); break;
+    case "train": m = road <= 60 ? t(10, 40) : t(15, 70); break;
+    case "shinkansen": m = t(15, 200, km * 1.15); break;
+    case "bus": m = road <= 40 ? t(8, 20) : t(10, 55); break;
+    case "car": case "taxi": m = road <= 40 ? t(5, 28) : t(5, 70); break;
+    case "ferry": m = t(15, 30, km); break;
+    case "cablecar": m = t(10, 12, km); break;
+    default: m = road <= 60 ? t(10, 35) : t(15, 65);
+  }
+  return Math.max(5, Math.round(m / 5) * 5);
+}
+
+/** Where a ride starts and ends (OpenStreetMap), then the time from the distance. Same order as `legs`. */
+export async function estimateByDistance(legs: Leg[], deadlineMs = 40_000): Promise<{ results: LegTime[]; error?: string }> {
+  const deadline = Date.now() + deadlineMs;
+  const where = (l: Leg) => { const cs = [...new Set([l.city, ...(l.cities ?? [])].map((c) => c.trim()).filter(Boolean))].slice(0, 3); return { city: cs[0] ?? "", alts: cs.slice(1) }; };
+  // places of one day are looked up together (same-named places are told apart by the rest of that day)
+  const groups = new Map<string, { qs: GeoQuery[]; idx: Map<string, number> }>();
+  const ref = legs.map((l) => {
+    const w = where(l);
+    const gk = [w.city, ...w.alts].join("|").toLowerCase();
+    const g = groups.get(gk) ?? groups.set(gk, { qs: [], idx: new Map() }).get(gk)!;
+    const at = (q: string) => {
+      const k = q.trim().toLowerCase();
+      if (!g.idx.has(k)) { g.idx.set(k, g.qs.length); g.qs.push({ q: q.trim(), city: w.city, alts: w.alts }); }
+      return g.idx.get(k)!;
+    };
+    return { gk, from: at(l.from), to: at(l.to) };
+  });
+  const found = new Map<string, ({ point: Point | null; pending: boolean })[]>();
+  let pending = false;
+  for (const [gk, g] of groups) {
+    const left = deadline - Date.now();
+    if (left < 1500) { pending = true; continue; }
+    try { found.set(gk, await geocode(g.qs, undefined, { deadlineMs: left })); }
+    catch (e) { log("warn", "travel time geocode failed", { err: String(e) }); pending = true; }
+  }
+  const results = ref.map(({ gk, from, to }, i) => {
+    const r = found.get(gk);
+    const a = r?.[from], b = r?.[to];
+    if (!r || a?.pending || b?.pending) pending = true;
+    if (!a?.point || !b?.point) return { minutes: null, note: "" };
+    const km = distanceKm(a.point, b.point);
+    return { minutes: minutesForDistance(km, legs[i].mode), note: `about ${km < 10 ? km.toFixed(1) : Math.round(km)} km apart` };
+  });
+  return { results, error: pending ? "Some places are still being found on the map. Press again in a minute to fill the rest." : undefined };
 }
