@@ -9,7 +9,7 @@ import {
 import { usePrefs } from "@/components/prefs";
 import { ModeIcon } from "@/components/mode-icon";
 import { sortTrips } from "@/components/shell/app-shell";
-import { CalendarTile, TripCard, tripPhase, type TripLite } from "@/components/trips/trip-card";
+import { CalendarTile, TripCard, countdown, tripPhase, type TripLite } from "@/components/trips/trip-card";
 
 type Trip = TripLite & { days: Day[]; extras: Extras };
 
@@ -22,7 +22,10 @@ export function HomeView({ name, trips }: { name: string; trips: Trip[] }) {
 
   const sorted = useMemo(() => (today ? sortTrips(trips, today) : trips), [trips, today]);
   const featured = sorted.find((t) => { const k = tripPhase(t, today).kind; return k === "now" || k === "soon"; });
-  const attention = useMemo(() => buildAttention(sorted.filter((t) => tripPhase(t, today).kind !== "past"), today), [sorted, today]);
+  const { attention, later } = useMemo(() => {
+    const l = { n: 0 };
+    return { attention: buildAttention(sorted.filter((t) => tripPhase(t, today).kind !== "past"), today, l), later: l.n };
+  }, [sorted, today]);
   const first = name.split(/\s+/)[0];
 
   if (trips.length === 0) return <Welcome name={first} />;
@@ -52,7 +55,7 @@ export function HomeView({ name, trips }: { name: string; trips: Trip[] }) {
         <section className="rounded-3xl border border-line bg-surface p-5 shadow-card" aria-labelledby="todo-h">
           <h2 id="todo-h" className="text-xl">Things to sort out</h2>
           {attention.length === 0 ? (
-            <p className="mt-2 text-sm text-muted">You're all caught up. Bookings and to-dos with dates will show up here.</p>
+            <p className="mt-2 text-sm text-muted">You're all caught up. To-dos show up here a month before they're due.</p>
           ) : (
             <ul className="mt-3 divide-y divide-line">
               {attention.slice(0, 7).map((a) => (
@@ -68,7 +71,11 @@ export function HomeView({ name, trips }: { name: string; trips: Trip[] }) {
               ))}
             </ul>
           )}
-          {attention.length > 7 && <p className="mt-2 text-xs text-muted">and {attention.length - 7} more</p>}
+          {(attention.length > 7 || later > 0) && (
+            <p className="mt-2 text-xs text-muted">
+              {[attention.length > 7 && `${attention.length - 7} more`, later > 0 && `${later} to-do${later === 1 ? "" : "s"} due later`].filter(Boolean).join(" · ")}
+            </p>
+          )}
         </section>
       </div>
 
@@ -126,7 +133,7 @@ function Featured({ t, today }: { t: Trip; today: string | null }) {
       <div className="flex items-start gap-5">
         <CalendarTile date={t.startDate} size="lg" />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-bold text-accent">Your next trip{ph.kind === "soon" ? ` · ${ph.days === 1 ? "tomorrow!" : `${ph.days} days to go`}` : ""}</p>
+          <p className="text-sm font-bold text-accent">Your next trip{ph.kind === "soon" ? ` · ${ph.days === 1 ? "tomorrow!" : ph.days <= 60 ? `${ph.days} days to go` : countdown(ph.days).replace(/^In /, "") + " to go"}` : ""}</p>
           <h2 className="mt-1 text-3xl sm:text-4xl">{t.title}</h2>
           <p className="mt-1 text-muted">{fmtRange(t.startDate, t.dayCount)} · {t.dayCount} days</p>
         </div>
@@ -171,7 +178,9 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: "wa
 
 type Attention = { key: string; title: string; sub: string; href: string; tone: "bad" | "warn" | "muted"; icon: React.ReactNode; sort: number };
 
-function buildAttention(trips: Trip[], today: string | null): Attention[] {
+const LATER_DAYS = 30;
+
+function buildAttention(trips: Trip[], today: string | null, later = { n: 0 }): Attention[] {
   if (!today) return [];
   const out: Attention[] = [];
   const due = (d: string) => daysBetween(today, d);
@@ -184,6 +193,8 @@ function buildAttention(trips: Trip[], today: string | null): Attention[] {
       if (td.done || !td.text.trim()) continue;
       const n = td.due ? due(td.due) : null;
       if (n == null && !soonish) continue;
+      // something due months from now isn't a thing to sort out yet: it shows up a month before
+      if (n != null && n > LATER_DAYS) { later.n += 1; continue; }
       out.push({ key: `${t.id}-${td.id}`, title: td.text, sub: `${t.title}${n != null ? ` · ${when(n)}` : ""}`, href: `/trips/${t.id}?tab=todo`,
         tone: n != null && n < 0 ? "bad" : n != null && n <= 7 ? "warn" : "muted", icon: <CalendarClock className="size-4" />, sort: n ?? 9999 });
     }

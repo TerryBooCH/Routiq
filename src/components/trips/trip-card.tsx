@@ -7,13 +7,21 @@ import type { TripSummary } from "@/server/trips";
 
 export type TripLite = Omit<TripSummary, never>;
 
+/** "In 12 days", or "In 13 months" once it's far enough off that counting days stops meaning much. */
+export function countdown(days: number) {
+  if (days === 1) return "Tomorrow!";
+  if (days <= 60) return `In ${days} days`;
+  const m = Math.round(days / 30.44);
+  return m >= 24 ? `In ${Math.round(days / 365.25)} years` : `In ${m} months`;
+}
+
 export function tripPhase(t: { startDate: string | null; dayCount: number }, today: string | null) {
   if (!t.startDate || !today) return { kind: "undated" as const, label: "No dates yet" };
   const from = daysBetween(today, t.startDate);
   const to = from + t.dayCount - 1;
   if (from <= 0 && to >= 0) return { kind: "now" as const, label: `You're on day ${1 - from} of ${t.dayCount}`, dayIndex: -from };
   if (to < 0) return { kind: "past" as const, label: "Been there" };
-  return { kind: "soon" as const, label: from === 1 ? "Tomorrow!" : `In ${from} days`, days: from };
+  return { kind: "soon" as const, label: countdown(from), days: from };
 }
 
 /** A little tear-off calendar page showing when the trip starts. Clear at a glance, no decoration needed. */

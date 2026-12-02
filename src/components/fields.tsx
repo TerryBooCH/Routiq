@@ -82,10 +82,13 @@ export function MoneyField({ value, onChange, currency, label = "Cost", classNam
   );
 }
 
-/** Textarea that grows with its content. */
-export function AutoText({ value, onChange, placeholder, label, className, maxLength, autoFocus, onBlur, onKeyDown, focusKey }: {
+/**
+ * Textarea that grows with its content. With `singleLine`, it behaves like a text box that wraps long text onto
+ * more lines instead of cutting it off: Enter never adds a line break and pasted line breaks become spaces.
+ */
+export function AutoText({ value, onChange, placeholder, label, className, maxLength, autoFocus, onBlur, onKeyDown, focusKey, singleLine, title }: {
   value: string; onChange: (v: string) => void; placeholder: string; label: string; className?: string; maxLength?: number; autoFocus?: boolean;
-  onBlur?: () => void; onKeyDown?: React.KeyboardEventHandler<HTMLTextAreaElement>; focusKey?: string;
+  onBlur?: () => void; onKeyDown?: React.KeyboardEventHandler<HTMLTextAreaElement>; focusKey?: string; singleLine?: boolean; title?: string;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
@@ -94,8 +97,10 @@ export function AutoText({ value, onChange, placeholder, label, className, maxLe
   }, [value]);
   return (
     <textarea
-      ref={ref} rows={1} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={label} maxLength={maxLength}
-      autoFocus={autoFocus} onBlur={onBlur} onKeyDown={onKeyDown} data-focus={focusKey}
+      ref={ref} rows={1} value={value} onChange={(e) => onChange(singleLine ? e.target.value.replace(/\s*[\r\n]+\s*/g, " ") : e.target.value)}
+      placeholder={placeholder} aria-label={label} maxLength={maxLength} title={title}
+      autoFocus={autoFocus} onBlur={onBlur} data-focus={focusKey}
+      onKeyDown={(e) => { onKeyDown?.(e); if (singleLine && e.key === "Enter" && !e.defaultPrevented) e.preventDefault(); }}
       className={cn(cell, "block", className)}
     />
   );

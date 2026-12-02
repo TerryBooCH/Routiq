@@ -88,7 +88,7 @@ function When({ date, time, onDate, onTime, what }: { date: string; time: string
   return (
     <span className="flex items-center gap-2">
       <input type="date" value={date} onChange={(e) => onDate(e.target.value)} aria-label={`${what} date`} className={cn(cell, "w-auto")} />
-      <TimeField value={time} onChange={onTime} label={`${what} time`} format={fmt} placeholder="time" className="w-20 font-semibold" />
+      <TimeField value={time} onChange={onTime} label={`${what} time`} format={fmt} placeholder="time" className="w-[5.75rem] font-semibold" />
     </span>
   );
 }

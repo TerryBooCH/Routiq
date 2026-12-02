@@ -240,12 +240,14 @@ function BlockRow({ e, day, date, first, last, set, remove, moveBy, insertTravel
     <div className="group/entry grid grid-cols-[4.25rem_1fr_auto] items-start gap-x-1.5 rounded-xl px-1 py-1 hover:bg-surface2/40 sm:grid-cols-[5rem_1fr_auto] sm:px-2">
       <div className="flex flex-col pt-px text-sm">
         <TimeField value={e.time} onChange={(v) => set((x) => ({ ...x, time: v }))} label="Start time" format={fmt} className="font-semibold" suggested={e.time ? "" : suggestedStart} />
-        <TimeField value={e.endTime} onChange={(v) => set((x) => ({ ...x, endTime: v }))} label="End time" format={fmt} placeholder="until" className="text-xs text-muted" />
+        {/* an empty "until" only shows while you're on this stop, so it isn't repeated down the whole page */}
+        <TimeField value={e.endTime} onChange={(v) => set((x) => ({ ...x, endTime: v }))} label="End time" format={fmt} placeholder="until"
+          className={cn("text-xs text-muted", !e.endTime && "opacity-0 transition focus:opacity-100 group-hover/entry:opacity-100 group-focus-within/entry:opacity-100")} />
       </div>
 
       <div className="min-w-0">
-        <input
-          data-focus={`title-${e.id}`} value={e.title} onChange={(ev) => set((x) => ({ ...x, title: ev.target.value }))} maxLength={300}
+        <AutoText
+          singleLine focusKey={`title-${e.id}`} value={e.title} onChange={(v) => set((x) => ({ ...x, title: v }))} maxLength={300}
           onKeyDown={(ev) => {
             if (ev.key === "Enter" && !ev.nativeEvent.isComposing) {
               ev.preventDefault();
@@ -253,7 +255,9 @@ function BlockRow({ e, day, date, first, last, set, remove, moveBy, insertTravel
               else addItem(-1);
             }
           }}
-          placeholder="Where to? (e.g. Nagoya Castle area)" aria-label="Stop name" className={cn(cell, "text-[15px] sm:text-[16px] font-bold")}
+          // a stop that already lists places doesn't need a heading: keep the hint quiet so it doesn't read as content
+          placeholder={e.items.length ? "Add a heading (optional)" : "Where to? (e.g. Nagoya Castle area)"} label="Stop name"
+          className={cn("text-[15px] font-bold sm:text-[16px]", e.items.length > 0 && "placeholder:text-[13px] placeholder:font-normal placeholder:italic")}
         />
         {e.notes || noteOpen ? (
           <AutoText value={e.notes} onChange={(v) => set((x) => ({ ...x, notes: v }))} placeholder="Notes" label="Block notes" maxLength={2000}
@@ -295,25 +299,29 @@ function ItemRow({ it, near, date, onChange, onEnter, onRemove, onBackspaceEmpty
   const { cur } = useTrip();
   const [noteOpen, setNoteOpen] = useState(false);
   const closed = it.text.trim() ? closedOn(it, date) : "";
+  const money = (
+    <MoneyField value={it.cost} onChange={(v) => onChange({ cost: v, costSource: "", costEstimate: false })} currency={cur} label={it.costEstimate ? "Adult entry price (AI estimate)" : "Adult entry price"}
+      className="text-[12px] text-muted sm:text-[13px]" />
+  );
   return (
     <li className="group/item">
-      <div className="flex items-start gap-1">
+      <div className="flex flex-wrap items-start gap-x-1 sm:flex-nowrap">
         <span className={cn("mt-[11px] size-1.5 shrink-0 rounded-full", it.optional ? "border border-muted bg-transparent" : "bg-accent/70")} aria-hidden />
-        <input
-          data-focus={`item-${it.id}`} value={it.text} onChange={(ev) => onChange({ text: ev.target.value })} maxLength={300}
+        <AutoText
+          singleLine focusKey={`item-${it.id}`} value={it.text} onChange={(v) => onChange({ text: v })} maxLength={300}
           onKeyDown={(ev) => {
             if (ev.key === "Enter" && !ev.nativeEvent.isComposing) { ev.preventDefault(); onEnter(); }
             if (ev.key === "Backspace" && !it.text) { ev.preventDefault(); onBackspaceEmpty(); }
           }}
-          placeholder="Place to visit" aria-label="Place" title={it.hours ? `Usually open ${it.hours}` : undefined}
-          className={cn(cell, "min-w-0 flex-1 text-[14px] sm:text-[15px]", it.optional && "italic text-muted")}
+          placeholder="Place to visit" label="Place" title={it.hours ? `Usually open ${it.hours}` : undefined}
+          className={cn("min-w-0 flex-1 basis-0 text-[14px] sm:text-[15px]", it.optional && "italic text-muted")}
         />
         {it.optional && <span className="mt-1 shrink-0 text-xs font-semibold italic text-muted">if there's time</span>}
         {it.cost != null && it.costEstimate && <span className="mt-[7px] shrink-0 text-[12px] text-muted sm:text-[13px]" title="AI estimate, not checked online. Type a price to replace it.">≈</span>}
-        <MoneyField value={it.cost} onChange={(v) => onChange({ cost: v, costSource: "", costEstimate: false })} currency={cur} label={it.costEstimate ? "Adult entry price (AI estimate)" : "Adult entry price"}
-          className={cn("text-[12px] sm:text-[13px] text-muted", it.cost == null && "no-print hidden group-focus-within/item:block sm:block sm:opacity-0 sm:focus:opacity-100 sm:group-hover/item:opacity-100 sm:group-focus-within/item:opacity-100")} />
-        {/* phones: actions appear only on the row being edited, so spot names get the full width */}
-        <div className="no-print hidden transition group-focus-within/item:flex sm:flex sm:opacity-0 sm:group-focus-within/item:opacity-100 sm:group-hover/item:opacity-100">
+        {it.cost != null && money}
+        {/* phones: the tools drop onto their own line under the place being edited, so its name keeps the full width */}
+        <div className="no-print hidden w-full items-center justify-end transition group-focus-within/item:flex sm:flex sm:w-auto sm:opacity-0 sm:group-focus-within/item:opacity-100 sm:group-hover/item:opacity-100">
+          {it.cost == null && money}
           <IconBtn label={it.optional ? "Mark as a must-do" : "Only if there's time"} onClick={() => onChange({ optional: !it.optional })} active={it.optional}><CircleHelp className="size-3.5" /></IconBtn>
           {it.text.trim()
             ? <a href={mapsSearch(it.text, near)} target="_blank" rel="noreferrer" aria-label="Open in Google Maps" title="Open in Google Maps" className="grid size-7 place-items-center rounded-md text-muted hover:bg-surface2 hover:text-ink"><MapPin className="size-3.5" /></a>
@@ -376,16 +384,14 @@ function TravelRow({ e, day, first, last, set, remove, moveBy }: RowProps<Travel
             <span className="text-xs font-semibold">arrive</span>
             <TimeField value={e.arrive} onChange={(v) => upd({ arrive: v })} label="Arrival time" format={fmt} suggested={!e.arrive ? arrive : ""} placeholder="--" />
           </span>
-        </div>
-
-        <div className="no-print mt-1 flex flex-wrap items-center gap-1.5">
           {gm && (
-            <a href={gm} target="_blank" rel="noreferrer" title="Check the route and travel time on Google Maps"
-              className="inline-flex h-7 items-center gap-1 rounded-lg bg-surface px-2 text-xs font-bold text-sage ring-1 ring-line hover:ring-sage">
-              <Navigation className="size-3.5" />Check on Google Maps
+            <a href={gm} target="_blank" rel="noreferrer" title="Check the route and travel time on Google Maps" aria-label="Check the route on Google Maps"
+              className="no-print ml-auto inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-bold text-sage ring-1 ring-line hover:bg-surface hover:ring-sage">
+              <Navigation className="size-3.5" />Route
             </a>
           )}
         </div>
+
 
         {e.service && <p className="mt-1 text-xs font-semibold text-muted">{e.service}</p>}
         {e.notes && <p className="mt-1 whitespace-pre-line text-xs text-muted">{e.notes}</p>}
