@@ -100,6 +100,10 @@ export const listItemSchema = z.object({
   id, text: text(300), done: z.boolean().default(false),
   /** short description (food lists: what the dish is), shown when the item is opened */
   desc: z.string().max(400).catch("").optional(),
+  /** food lists: the dish's English Wikipedia article (for its photo) */
+  wiki: z.string().max(300).catch("").optional(),
+  /** food lists: a photo of the dish (Wikipedia); null = looked for, none found */
+  photo: z.object({ url: z.string().url().max(1000).refine((u) => u.startsWith("https://")), page: z.string().url().max(1000) }).nullable().optional().catch(undefined),
 });
 /** A popular shop / restaurant for a food on a city's food list (looked up). */
 export const shopSchema = z.object({

@@ -95,7 +95,7 @@ describe("food lists", () => {
       return geminiOk('```json\n[{"name":"Hitsumabushi","desc":"Grilled eel over rice, eaten three ways."},{"name":"Miso katsu","desc":"Pork cutlet in red miso."},{"name":"Tebasaki (fried chicken wings)"},{"name":"Kishimen","desc":"Flat udon noodles."}]\n```');
     }));
     const r = await suggestFoods(AI, "Nagoya", ["Miso katsu", "tebasaki"]);
-    expect(r).toEqual([{ name: "Hitsumabushi", desc: "Grilled eel over rice, eaten three ways." }, { name: "Kishimen", desc: "Flat udon noodles." }]);
+    expect(r).toEqual([{ name: "Hitsumabushi", desc: "Grilled eel over rice, eaten three ways.", wiki: "" }, { name: "Kishimen", desc: "Flat udon noodles.", wiki: "" }]);
     expect(prompt).toContain("Nagoya");
   });
 

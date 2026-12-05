@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { DayCards } from "./day-cards";
 import {
-  ArrowDown, ArrowUp, BedDouble, ChevronDown, CircleHelp, CopyPlus, Map as MapIcon, MapPin, MoreHorizontal, Navigation, Plus, SortAsc,
+  ArrowDown, ArrowUp, BedDouble, GripVertical, ChevronDown, CircleHelp, CopyPlus, Map as MapIcon, MapPin, MoreHorizontal, Navigation, Plus, SortAsc,
   StickyNote, Trash2, TriangleAlert, X, Clock, Hourglass, PlaneTakeoff, Loader2, Search, LayoutList, Table2,
 } from "lucide-react";
 import { cn } from "@/lib/client/api";
@@ -20,6 +20,7 @@ import { LookupBar, patchFor, type PlaceResult } from "./lookups";
 
 import { FlightsSection } from "./flights";
 import { DayPlate, RideBar, Station } from "@/components/signs";
+import { PlaceDnd, StopPlaces, useSortablePlace } from "./place-dnd";
 
 /* ================================================================== */
 
@@ -65,7 +66,10 @@ export function ItineraryTab() {
           <div className="border-r border-line px-4 py-2.5">The day &amp; where you sleep</div>
           <div className="px-4 py-2.5">What you're doing</div>
         </div>
-        {days.map((d, i) => <DayRow key={d.id} day={d} index={i} onInsertAfter={() => addDay(i)} />)}
+        {/* places can be dragged between stops and days */}
+        <PlaceDnd>
+          {days.map((d, i) => <DayRow key={d.id} day={d} index={i} onInsertAfter={() => addDay(i)} />)}
+        </PlaceDnd>
         <button onClick={() => addDay()} className="no-print flex w-full items-center justify-center gap-2 py-3.5 text-sm font-semibold text-accent hover:bg-surface2/60">
           <Plus className="size-4" />Add day
         </button>
@@ -274,8 +278,7 @@ function BlockRow({ e, day, date, first, last, set, remove, moveBy, insertTravel
           <AutoText value={e.notes} onChange={(v) => set((x) => ({ ...x, notes: v }))} placeholder="Notes" label="Block notes" maxLength={2000}
             autoFocus={noteOpen && !e.notes} onBlur={() => setNoteOpen(false)} className="text-xs text-muted" />
         ) : null}
-        {e.items.length > 0 && (
-          <ul className="mt-0.5">
+        <StopPlaces stopId={e.id} ids={e.items.map((x) => x.id)} className={cn(e.items.length > 0 && "mt-0.5")}>
             {e.items.map((it, idx) => (
               <ItemRow key={it.id} it={it} near={near} date={date}
                 onChange={(p) => setItem(it.id, p)}
@@ -284,8 +287,7 @@ function BlockRow({ e, day, date, first, last, set, remove, moveBy, insertTravel
                 onBackspaceEmpty={() => removeItem(idx)}
               />
             ))}
-          </ul>
-        )}
+        </StopPlaces>
         <button onClick={() => addItem(e.items.length - 1)} className="no-print ml-[3px] mt-0.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted opacity-60 transition hover:bg-surface2 hover:text-ink hover:opacity-100 focus:opacity-100 group-hover/entry:opacity-100 can-hover:opacity-0">
           <Plus className="size-3" />add a place
         </button>
@@ -310,14 +312,20 @@ function ItemRow({ it, near, date, onChange, onEnter, onRemove, onBackspaceEmpty
   const { cur } = useTrip();
   const [noteOpen, setNoteOpen] = useState(false);
   const closed = it.text.trim() ? closedOn(it, date) : "";
+  const dnd = useSortablePlace(it.id);
   const money = (
     <MoneyField value={it.cost} onChange={(v) => onChange({ cost: v, costSource: "", costEstimate: false })} currency={cur} label={it.costEstimate ? "Adult entry price (AI estimate)" : "Adult entry price"}
       className="text-[12px] text-muted sm:text-[13px]" />
   );
   return (
-    <li className="group/item">
-      <div className="flex flex-wrap items-start gap-x-1 sm:flex-nowrap">
-        <span className={cn("mt-[11px] size-1.5 shrink-0 rounded-full", it.optional ? "border border-muted bg-transparent" : "bg-accent/70")} aria-hidden />
+    <li ref={dnd.rowRef} style={dnd.rowStyle} className={cn("group/item relative", dnd.isDragging && "z-10 rounded-md bg-accent/[0.06] opacity-50")}>
+      <div className="flex flex-wrap items-start gap-x-0.5 sm:flex-nowrap">
+        {/* the dot is the drag handle: drag it (hold it on touch screens) to move the place, also to another stop or day */}
+        <button type="button" {...dnd.handleProps} aria-label={`Move ${it.text.trim() || "this place"}`} title="Drag to move"
+          className="group/grip relative mt-[3px] grid size-[22px] shrink-0 cursor-grab touch-none place-items-center rounded-md text-muted outline-offset-0 hover:bg-surface2 active:cursor-grabbing print:pointer-events-none">
+          <span className={cn("size-1.5 rounded-full can-hover:group-hover/item:hidden print:!block", it.optional ? "border border-muted bg-transparent" : "bg-accent/70")} aria-hidden />
+          <GripVertical className="absolute hidden size-3.5 can-hover:group-hover/item:block print:!hidden" aria-hidden />
+        </button>
         <AutoText
           singleLine focusKey={`item-${it.id}`} value={it.text} onChange={(v) => onChange({ text: v })} maxLength={300}
           onKeyDown={(ev) => {

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/client/api";
-import { type Geo, type List, isHotelStop } from "@/lib/itinerary";
+import { type Geo, type List, isHotelStop, stays as staysOf } from "@/lib/itinerary";
 import { NOT_A_PLACE } from "./lookups";
 import { useTrip, type TripState } from "./context";
 
@@ -109,7 +109,8 @@ export function foodLists(trip: TripState): List[] {
 
 export type PlaceArea = { town: string; region: string; regionKey: string; isRegion: boolean };
 /** A place worth a food list: from a day's city ("day") or a stop named after a town ("stop", e.g. "Uji station"). */
-export type AreaCandidate = { q: string; city: string; from: "day" | "stop" };
+/** here: for a stop on an "A → B" day, the city you're in at that point (A until a ride arrives in B) */
+export type AreaCandidate = { q: string; city: string; from: "day" | "stop"; day?: number; here?: string };
 /** One food list's worth of place: `title` names the list; `covers` = smaller places folded into it. */
 export type FoodArea = { key: string; title: string; covers: string[]; names: string[] };
 
@@ -124,20 +125,23 @@ export const normPlace = (s: string) => s.toLowerCase().normalize("NFKD").replac
 export function areaCandidates(trip: TripState): AreaCandidate[] {
   const out: AreaCandidate[] = [];
   const seen = new Set<string>();
-  const add = (q: string, city: string, from: AreaCandidate["from"]) => {
+  const add = (q: string, city: string, from: AreaCandidate["from"], day: number, here?: string) => {
     const k = normPlace(q);
     if (!k || seen.has(k)) return;
-    seen.add(k); out.push({ q, city, from });
+    seen.add(k); out.push({ q, city, from, day, here });
   };
-  for (const d of trip.days) {
+  for (const [di, d] of trip.days.entries()) {
     const cs = dayCities(d.city);
-    for (const c of cs) add(c, "", "day");
+    for (const c of cs) add(c, "", "day", di);
+    const moving = cs.length > 1 && !/<->|⇄|↔/.test(d.city);
+    let here = moving ? cs[0] : undefined;
     for (const e of d.entries) {
+      if (e.kind === "travel") { if (moving && normPlace(e.to).includes(normPlace(cs[cs.length - 1]))) here = cs[cs.length - 1]; continue; }
       if (e.kind !== "activity") continue;
       const t = cleanTown(e.title.replace(/^alternative plan:?.*/i, ""));
       // a stop named after a town is one or two words ("Omi-Hachiman", "Gifu city"), not "Arrive and check in to hotel"
       if (!t || t.split(/\s+/).length > 3 || NOT_A_PLACE.test(t) || isHotelStop(t, d.hotel) || /[→⇄]|->/.test(t)) continue;
-      add(t, cs[0] ?? "", "stop");
+      add(t, cs[0] ?? "", "stop", di, here);
     }
   }
   return out;
@@ -209,5 +213,72 @@ export function useFoodAreas() {
     return () => { cancelled = true; setChecking(false); };
   }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
   const areas = useMemo(() => groupAreas(cands, found), [cands, found]);
-  return { areas, checking };
+  const titles = trip.extras.lists.map((l) => l.title).join("\u0000");
+  const plan = useMemo(() => foodPlan(trip.days, cands, found, titles.split("\u0000")), [trip.days, cands, found, titles]);
+  return { areas, plan, checking };
+}
+
+/* ------------------------- food plan: big cities, then towns ------------------------- */
+
+/** title: what its list is called; names: other names for the same place (so a list called either matches) */
+export type FoodCity = { key: string; title: string; names: string[] };
+/** a smaller place on the trip; parent: the big city it's listed under */
+export type FoodTown = { key: string; title: string; names: string[]; parent: string };
+export type FoodPlan = { cities: FoodCity[]; towns: FoodTown[] };
+
+/**
+ * Food lists, the way they're laid out:
+ *   - big cities first: the places you stay (in trip order). Their lists hold only what's unique to them.
+ *   - towns: smaller places you pass through or day-trip to (Hikone, Inuyama, Uji). They get a list only
+ *     when they have food that's really theirs and rarely found in the big cities; each sits under the big
+ *     city in the same prefecture / region, else the city you're staying in that day.
+ * A town only counts once it has been looked up and is named after the town it's in (so "Fushimi Inari"
+ * doesn't count, "Uji station" does); a day trip's far end ("Nagoya ⇄ Inuyama") counts straight away.
+ */
+export function foodPlan(days: TripState["days"], cands: AreaCandidate[], found: Map<string, PlaceArea | null>, listTitles: string[] = []): FoodPlan {
+  const listed = new Set(listTitles.map(normPlace).filter(Boolean));
+  const cities: FoodCity[] = [];
+  const cityOfDay: string[] = [];
+  const bigName = (c: string) => cleanTown(c);
+  const addCity = (title: string) => {
+    const t = bigName(title), k = normPlace(t);
+    if (!k) return "";
+    if (!cities.some((c) => c.key === k)) cities.push({ key: k, title: t, names: [t] });
+    return k;
+  };
+  // where you sleep, in order; a day with no hotel (the last one) still has its city
+  for (const s of staysOf(days)) addCity(s.city);
+  days.forEach((d, i) => {
+    const cs = dayCities(d.city);
+    const base = cs[cs.length - 1] ?? ""; // "A → B": you end in B; "A ⇄ B" (listed far end first): you're based in A
+    const k = normPlace(bigName(base));
+    cityOfDay[i] = cities.some((c) => c.key === k) ? k : cityOfDay[i - 1] ?? "";
+  });
+  if (!cities.length) for (const d of days) for (const c of dayCities(d.city)) addCity(c);
+
+  const regionOf = (name: string) => found.get(normPlace(name))?.regionKey || "";
+  const towns: FoodTown[] = [];
+  for (const c of cands) {
+    const name = cleanTown(c.q), k = normPlace(name);
+    if (!k || cities.some((x) => x.key === k)) continue;
+    const a = found.get(normPlace(c.q));
+    if (a === undefined && c.from === "stop" && !listed.has(k)) continue; // not looked up yet (unless it already has a food list)
+    if (a?.isRegion) continue;
+    if (a) {
+      const town = a.town || name;
+      const named = normPlace(name).startsWith(normPlace(town)) || normPlace(town).startsWith(normPlace(name));
+      if (c.from === "stop" && !named) continue; // a sight, not a town
+      // "Nagoya Station" is Nagoya: a big city already
+      const tk = normPlace(town);
+      const big = cities.find((x) => x.key === tk);
+      if (big) { if (!big.names.some((n) => normPlace(n) === k)) big.names.push(name); continue; }
+      const same = towns.find((t) => t.key === tk || t.key === k);
+      if (same) { if (!same.names.some((n) => normPlace(n) === k)) same.names.push(name); continue; }
+    }
+    const region = a?.regionKey ?? "";
+    const hereKey = c.here ? normPlace(cleanTown(c.here)) : "";
+    const parent = (region && cities.find((x) => regionOf(x.title) === region)?.key) || (cities.some((x) => x.key === hereKey) ? hereKey : "") || cityOfDay[c.day ?? 0] || cities[0]?.key || "";
+    towns.push({ key: k, title: name, names: [name], parent });
+  }
+  return { cities, towns };
 }

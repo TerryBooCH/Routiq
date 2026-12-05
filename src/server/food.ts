@@ -31,36 +31,59 @@ export const failure = (e: unknown) => (e instanceof AllKeysFailed ? e.reasons.a
 
 /* ------------------------------- foods ------------------------------- */
 
-export type Food = { name: string; desc: string };
+export type Food = { name: string; desc: string; wiki: string };
 
-const FORMAT = `"name": the dish's usual name (local name; no explanation in brackets). "desc": one short sentence (under 90 characters) saying what it is and why it's worth trying here.`;
+const FORMAT = `"name": the dish's usual name (local name; no explanation in brackets). "desc": one short sentence (under 90 characters) saying what it is and why it's worth trying here. "wiki": the exact title of the dish's English Wikipedia article if it has one, else "".`;
 
 function parseFoods(text: string): Food[] {
   const m = text.match(/\[[\s\S]*\]/);
   let arr: unknown[] = [];
   try { arr = m ? JSON.parse(m[0]) : []; } catch { arr = []; }
   return arr.flatMap((x) => {
-    const o = (typeof x === "object" && x ? x : { name: x }) as { name?: unknown; desc?: unknown };
+    const o = (typeof x === "object" && x ? x : { name: x }) as { name?: unknown; desc?: unknown; wiki?: unknown };
     let name = String(o.name ?? "").trim(), desc = String(o.desc ?? "").trim();
+    const wiki = String(o.wiki ?? "").trim().slice(0, 300);
     const br = /^(.+?)\s*\(([^)]+)\)$/.exec(name); // "X (Y)" anyway: split it
     if (br) { name = br[1].trim(); desc ||= br[2].trim(); }
-    return name && name.length <= 120 ? [{ name, desc: desc.slice(0, 300) }] : [];
+    return name && name.length <= 120 ? [{ name, desc: desc.slice(0, 300), wiki }] : [];
   });
 }
 
-/** Foods to try in `city`, leaving out ones already on the list (compared loosely). */
-export async function suggestFoods(ai: unknown, city: string, existing: string[], count = 10): Promise<Food[]> {
-  const key = ["food", "v2", norm(city), String(count)].join("|");
+/**
+ * What makes a food list:
+ *   city: a big city you stay in. Only what's unique to it (its own specialities), not food found all over the country.
+ *   town: a smaller place on the way (Hikone, Inuyama). Only food that's really from there and rarely found in the
+ *         trip's big cities; often there's none, and then there's no list.
+ */
+export type FoodScope = { kind: "city" } | { kind: "town"; parent: string; bigCities: string[] };
+
+export function foodPrompt(city: string, count: number, scope: FoodScope) {
+  if (scope.kind === "town") {
+    const big = scope.bigCities.filter((c) => norm(c) !== norm(city));
+    return [
+      `${city} is a smaller place on a trip whose main cities are ${big.join(", ") || scope.parent}. Name at most ${Math.min(count, 4)} foods, snacks, sweets or drinks that are truly from ${city} itself and that a visitor would rarely find in ${big.join(" or ") || scope.parent}.`,
+      `Leave out anything you can easily get in ${big.join(" or ") || scope.parent} (including the wider prefecture's or region's specialities sold there) and anything found all over the country. If ${city} has nothing like that, reply with [].`,
+      FORMAT,
+      `Reply with ONLY a JSON array, no markdown: [{"name": "...", "desc": "...", "wiki": "..."}]`,
+    ].join("\n");
+  }
+  return [
+    `List up to ${count} foods, dishes, snacks, sweets and drinks that are unique to ${city}: ones that started there or that ${city} (or its prefecture / region) is famous for, and that are hard to find elsewhere in the country.`,
+    `Leave out food found all over the country (e.g. in Japan: ramen, sushi, tempura, gyoza, udon, katsu, matcha sweets) unless it is ${city}'s own named style that is hard to get elsewhere. Fewer is fine: only the truly local ones, best known first.`,
+    FORMAT,
+    `Reply with ONLY a JSON array, no markdown: [{"name": "...", "desc": "...", "wiki": "..."}]`,
+  ].join("\n");
+}
+
+/** Foods for `city`'s list (see FoodScope), leaving out ones already on the list or elsewhere on the trip (compared loosely). */
+export async function suggestFoods(ai: unknown, city: string, existing: string[], count = 10, scope: FoodScope = { kind: "city" }): Promise<Food[]> {
+  const key = ["food", "v3", scope.kind, norm(city), scope.kind === "town" ? norm(scope.bigCities.join(",")) : "", String(count)].join("|");
   let all = await cacheGet<Food[]>(key, 30);
   if (!all) {
-    const a = await ask(ai, [
-      `List the ${count} foods, dishes, snacks, sweets and drinks a visitor should try in ${city} — ones that ${city} (or its region) is known for, or that are hard to find elsewhere.`,
-      `Only include a generic national dish if ${city} is especially famous for its own version. Best known first.`,
-      FORMAT,
-      `Reply with ONLY a JSON array, no markdown: [{"name": "...", "desc": "..."}]`,
-    ].join("\n"), { otherModels: true, label: "food list" });
-    all = parseFoods(a.text).slice(0, 20);
-    if (all.length) await cachePut(key, all);
+    const a = await ask(ai, foodPrompt(city, count, scope), { otherModels: true, label: scope.kind === "town" ? "food list (town)" : "food list" });
+    all = parseFoods(a.text).slice(0, scope.kind === "town" ? 4 : 20);
+    // an empty answer for a town is an answer ("nothing special here"); for a big city it's a bad reply: ask again next time
+    if (all.length || (scope.kind === "town" && /\[\s*\]/.test(a.text))) await cachePut(key, all);
   }
   const have = existing.map((e) => norm(e.replace(/\([^)]*\)/g, "")));
   return all.filter((f) => {
