@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
-import { Check, Download, KeyRound, Loader2, Monitor, Moon, Palette, Sparkles, Sun, Trash2, User } from "lucide-react";
+import { Check, Compass, Download, KeyRound, Loader2, Monitor, Moon, Palette, Sparkles, Sun, Trash2, User } from "lucide-react";
 import { AiSettingsSection } from "@/components/ai-settings";
+import { DiscoverSettingsSection } from "@/components/discover/discover-settings";
 import { api, cn } from "@/lib/client/api";
 import { MODE_LABEL, TRAVEL_MODES, type TravelMode } from "@/lib/itinerary";
 import type { Prefs } from "@/lib/prefs";
@@ -57,6 +58,8 @@ export function SettingsView() {
 
       <Section icon={<Sparkles className="size-4" />} title="AI"><AiSettingsSection flash={flash} /></Section>
 
+      <Section id="discover" icon={<Compass className="size-4" />} title="Discover"><DiscoverSettingsSection flash={flash} /></Section>
+
       <Section icon={<KeyRound className="size-4" />} title="Password"><PasswordForm onDone={() => flash("Password changed")} /></Section>
 
       <Section icon={<Download className="size-4" />} title="Your data">
@@ -69,9 +72,9 @@ export function SettingsView() {
   );
 }
 
-function Section({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) {
+function Section({ icon, title, children, id }: { icon: React.ReactNode; title: string; children: React.ReactNode; id?: string }) {
   return (
-    <section className="rounded-2xl border border-line bg-surface shadow-card">
+    <section id={id} className="scroll-mt-20 rounded-2xl border border-line bg-surface shadow-card">
       <h2 className="flex items-center gap-2 border-b border-line px-5 py-3.5 text-base"><span className="text-accent">{icon}</span>{title}</h2>
       <div className="divide-y divide-line">{children}</div>
     </section>

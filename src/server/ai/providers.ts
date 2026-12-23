@@ -9,6 +9,11 @@ export type Source = { title: string; url: string };
 export type Answer = { text: string; sources: Source[] };
 
 const TIMEOUT_MS = 60_000;
+const MEDIA_TIMEOUT_MS = 120_000;
+
+/** Pictures (base64) and, for Gemini only, a public YouTube video to watch. */
+export type Media = { images?: { mime: string; data: string }[]; youtube?: string };
+export type CallOpts = { search?: boolean; maxTokens?: number; media?: Media };
 
 /** A failed HTTP call to a provider. */
 export class ProviderError extends Error {
@@ -21,16 +26,20 @@ export class ProviderError extends Error {
 
 const GEMINI = () => process.env.GEMINI_API_BASE || "https://generativelanguage.googleapis.com";
 
-export async function geminiCall(key: string, model: string, prompt: string, opts: { search?: boolean; maxTokens?: number } = {}): Promise<Answer> {
+export async function geminiCall(key: string, model: string, prompt: string, opts: CallOpts = {}): Promise<Answer> {
   const res = await fetch(`${GEMINI()}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-goog-api-key": key },
     body: JSON.stringify({
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      contents: [{ role: "user", parts: [
+        ...(opts.media?.youtube ? [{ fileData: { fileUri: opts.media.youtube } }] : []),
+        ...(opts.media?.images ?? []).map((i) => ({ inlineData: { mimeType: i.mime, data: i.data } })),
+        { text: prompt },
+      ] }],
       ...(opts.search ? { tools: [{ google_search: {} }] } : {}),
-      generationConfig: { temperature: 0, ...(opts.maxTokens ? { maxOutputTokens: opts.maxTokens } : {}) },
+      generationConfig: { temperature: 0, ...(opts.maxTokens ? { maxOutputTokens: opts.maxTokens } : {}), ...(opts.media?.youtube ? { mediaResolution: "MEDIA_RESOLUTION_LOW" } : {}) },
     }),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(opts.media ? MEDIA_TIMEOUT_MS : TIMEOUT_MS),
   });
   if (!res.ok) throw new ProviderError("gemini", res.status, await res.text(), res.headers);
   const data = await res.json() as {
@@ -109,8 +118,11 @@ const ANTHROPIC = () => process.env.ANTHROPIC_API_BASE || "https://api.anthropic
 
 type ClaudeBlock = { type: string; text?: string; citations?: { url?: string; title?: string }[]; content?: unknown };
 
-export async function claudeCall(key: string, model: string, prompt: string, opts: { search?: boolean; maxTokens?: number } = {}): Promise<Answer> {
-  const messages: { role: "user" | "assistant"; content: unknown }[] = [{ role: "user", content: prompt }];
+export async function claudeCall(key: string, model: string, prompt: string, opts: CallOpts = {}): Promise<Answer> {
+  const messages: { role: "user" | "assistant"; content: unknown }[] = [{
+    role: "user",
+    content: opts.media?.images?.length ? [...opts.media.images.map((i) => ({ type: "image", source: { type: "base64", media_type: i.mime, data: i.data } })), { type: "text", text: prompt }] : prompt,
+  }];
   let last: ClaudeBlock[] = [];
   const all: ClaudeBlock[] = [];
   // a long search turn can come back as "pause_turn": send it back unchanged to let it finish

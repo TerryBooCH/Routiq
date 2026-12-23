@@ -13,7 +13,7 @@ const API = () => process.env.WIKIVOYAGE_API || "https://en.wikivoyage.org/w/api
 const UA = "Routiq/1.0 (personal trip planner; https://github.com/TerryBooCH/Routiq)";
 const PAGE_TTL_MS = 24 * 3600_000;
 
-export type Listing = { type: string; name: string; alt: string; price: string; hours: string; content: string; page: string; address: string; lat: number | null; lng: number | null };
+export type Listing = { type: string; name: string; alt: string; price: string; hours: string; content: string; page: string; address: string; lat: number | null; lng: number | null; /** Wikipedia article title, "" if none */ wiki: string; /** Commons file name, "" if none */ image: string };
 
 export const pageUrl = (title: string) => `https://en.wikivoyage.org/wiki/${encodeURIComponent(title.replace(/ /g, "_")).replace(/%2F/g, "/")}`;
 
@@ -76,6 +76,7 @@ export function parseListings(wikitext: string, page: string): Listing[] {
     out.push({
       type, name, alt: clean(params.alt ?? ""), price: clean(params.price ?? ""), hours: clean(params.hours ?? ""), content: clean(params.content ?? "").slice(0, 400), page,
       address: clean(params.address ?? ""), lat: coords ? lat : null, lng: coords ? lng : null,
+      wiki: clean(params.wikipedia ?? "").replace(/_/g, " "), image: clean(params.image ?? "").replace(/^(File|Image):/i, "").replace(/_/g, " "),
     });
   }
   return out;
@@ -157,6 +158,13 @@ export async function cityPages(city: string): Promise<string[]> {
     const j = await call({ action: "query", list: "allpages", apprefix: `${base}/`, aplimit: "15", apnamespace: "0" }) as { query?: { allpages?: { title: string }[] } };
     return [base, ...(j.query?.allpages ?? []).map((p) => p.title)];
   } catch { return []; }
+}
+
+/** Everything Wikivoyage lists for a city of the given kinds ("see", "do", "buy", ...). Throws on network trouble. */
+export async function cityListings(city: string, types: string[]): Promise<{ listings: Listing[]; page: string }> {
+  const pages = await cityPages(city);
+  if (!pages.length) return { listings: [], page: "" };
+  return { listings: (await listingsOn(pages)).filter((l) => types.includes(l.type)), page: pages[0] };
 }
 
 /** Restaurants, cafés and bars Wikivoyage lists for a city (with map positions where given). Never throws. */

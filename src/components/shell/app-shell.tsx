@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Home, LogOut, Luggage, Menu, Moon, Plus, Settings, Sun, X } from "lucide-react";
+import { Compass, Home, LogOut, Luggage, Menu, Moon, Plus, Settings, Sun, X } from "lucide-react";
 import { api, cn } from "@/lib/client/api";
 import { daysBetween, fmtRange, todayLocal } from "@/lib/itinerary";
 import { usePrefs } from "@/components/prefs";
@@ -105,6 +105,7 @@ function SidebarContent({ trips, today, pathname }: { trips: NavTrip[]; today: s
       </div>
       <nav className="mt-4 space-y-1 px-3" aria-label="Main">
         {item("/", "Home", Home, true)}
+        {item("/discover", "Discover", Compass)}
         {item("/trips", "My trips", Luggage)}
         {item("/settings", "Settings", Settings)}
       </nav>

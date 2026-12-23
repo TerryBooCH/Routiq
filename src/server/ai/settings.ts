@@ -5,6 +5,8 @@
  *   backupModels    "" = off; used only while the chosen model is busy, retired, or none of its keys work
  *   keys            your own API keys per provider (any number). None: the server's keys are used
  *                   (GEMINI_API_KEY, GEMINI_API_KEY_1, ... / ANTHROPIC_API_KEY, ANTHROPIC_API_KEY_1, ...)
+ *   sources         Discover's keys (Settings > Discover): youtube = YouTube Data API, tavily = web search for travel guides.
+ *                   None: the server's YOUTUBE_API_KEY / TAVILY_API_KEY
  *   priorityKeys    one key per provider (e.g. a paid key); while priorityOn, every call tries it first
  */
 import { z } from "zod";
@@ -18,6 +20,7 @@ const stored = z.object({
   keys: z.object({ gemini: keyList, claude: keyList }).partial().catch({}).default({}),
   priorityKeys: z.object({ gemini: z.string().catch(""), claude: z.string().catch("") }).partial().catch({}).default({}),
   priorityOn: z.boolean().catch(false).default(false),
+  sources: z.object({ youtube: z.string().catch(""), tavily: z.string().catch("") }).partial().catch({}).default({}),
 });
 export type StoredAi = z.infer<typeof stored>;
 
@@ -28,7 +31,9 @@ export type AiSettings = {
   keys: Record<AiProvider, string[]>;
   priorityKeys: Record<AiProvider, string>;
   priorityOn: boolean;
+  sources: SourceKeys;
 };
+export type SourceKeys = { youtube: string; tavily: string };
 
 export const uniqueKeys = (keys: unknown[]) => [...new Set(keys.map((k) => String(k ?? "").trim()).filter(Boolean))].slice(0, MAX_API_KEYS);
 
@@ -43,7 +48,14 @@ export function parseAi(raw: unknown): AiSettings {
     keys: { gemini: uniqueKeys(s.keys.gemini ?? []), claude: uniqueKeys(s.keys.claude ?? []) },
     priorityKeys: { gemini: (s.priorityKeys.gemini ?? "").trim(), claude: (s.priorityKeys.claude ?? "").trim() },
     priorityOn: s.priorityOn,
+    sources: { youtube: (s.sources.youtube ?? "").trim(), tavily: (s.sources.tavily ?? "").trim() },
   };
+}
+
+/** Discover's keys: yours, else the server's ("" = none). */
+export function sourceKeys(raw: unknown): SourceKeys {
+  const s = parseAi(raw).sources;
+  return { youtube: s.youtube || (process.env.YOUTUBE_API_KEY ?? "").trim(), tavily: s.tavily || (process.env.TAVILY_API_KEY ?? "").trim() };
 }
 
 /** Keys from the server's environment: NAME plus NAME_1, NAME_2, ... in that order. */

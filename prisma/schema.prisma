@@ -23,6 +23,7 @@ model User {
   createdAt    DateTime @default(now())
 
   plans TripPlan[]
+  picks DiscoverPick[]
 }
 
 /// One itinerary. `days` holds the whole table as JSON (see src/lib/itinerary.ts for the shape):
@@ -40,6 +41,28 @@ model TripPlan {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([userId, updatedAt])
+}
+
+/// Discover: a place you kept, skipped, or found in a video you pasted. One row per place per city.
+model DiscoverPick {
+  id        String   @id @default(cuid())
+  userId    String
+  cityKey   String   /// "osaka|jp" (see cityKey in src/lib/discover.ts)
+  city      Json     /// CityRef: name, country, position
+  placeKey  String
+  category  String   /// sights | food | shops
+  state     String   @default("none") /// keep | skip | none
+  name      String
+  lat       Float
+  lng       Float
+  data      Json     @default("{}") /// blurb, area, photo, links (videos you pasted that name it)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, cityKey, category, placeKey])
   @@index([userId, updatedAt])
 }
 

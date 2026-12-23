@@ -5,7 +5,7 @@
 import { AI_MODELS, modelName, type AiProvider, type KeyCheck } from "@/lib/ai-models";
 import { log } from "@/lib/log";
 import { POOLS, AllKeysFailed, mask, runOnPool, slot, splitSlot } from "./pool";
-import { classifyClaude, classifyGemini, claudeCall, geminiCall, geminiFlashModels, type Answer } from "./providers";
+import { classifyClaude, classifyGemini, claudeCall, geminiCall, geminiFlashModels, type Answer, type Media } from "./providers";
 import { activeProvider, keysFor, parseAi, priorityFor, type AiSettings } from "./settings";
 
 const WEB = "~web";
@@ -19,6 +19,9 @@ const classify = (p: AiProvider) => (p === "gemini" ? classifyGemini : classifyC
 /** True when this user's AI calls have at least one key to use. */
 export const aiAvailable = (raw: unknown) => activeProvider(parseAi(raw)) !== null;
 
+/** The provider this user's calls go to (null = no key). */
+export const aiProvider = (raw: unknown) => activeProvider(parseAi(raw));
+
 /** A failure that is about quota or billing, where another model (or no web search) may still work. */
 export const isQuotaFailure = (e: unknown) =>
   e instanceof AllKeysFailed && e.reasons.length > 0 && e.reasons.every((r) => /\(429\)|quota|billing|credit/i.test(r));
@@ -28,7 +31,7 @@ export const isQuotaFailure = (e: unknown) =>
  * otherModels: if every key is out of quota on the chosen (and backup) model, try the provider's other
  * models too, since quota is counted per model.
  */
-export async function ask(rawSettings: unknown, prompt: string, opts: { search?: boolean; label?: string; otherModels?: boolean } = {}): Promise<Answer & { provider: AiProvider; model: string }> {
+export async function ask(rawSettings: unknown, prompt: string, opts: { search?: boolean; label?: string; otherModels?: boolean; maxTokens?: number; media?: Media } = {}): Promise<Answer & { provider: AiProvider; model: string }> {
   const s: AiSettings = parseAi(rawSettings);
   const p = activeProvider(s);
   if (!p) throw new AiUnavailable("No AI key is set. Add one in Settings > AI.");
@@ -50,7 +53,7 @@ export async function ask(rawSettings: unknown, prompt: string, opts: { search?:
     slots: keys.map((k) => slot(tag(m), k)), priority: prio.map((k) => slot(tag(m), k)),
     backup: b ? keys.map((k) => slot(tag(b), k)) : undefined, backupPriority: b ? prio.map((k) => slot(tag(b), k)) : undefined,
     classify: classify(p),
-    go: async (sl) => { const { model: mm, key } = splitSlot(sl); const m2 = untag(mm); return { ...(await call(p)(key, m2, prompt, { search: opts.search })), provider: p, model: m2 }; },
+    go: async (sl) => { const { model: mm, key } = splitSlot(sl); const m2 = untag(mm); return { ...(await call(p)(key, m2, prompt, { search: opts.search, maxTokens: opts.maxTokens, media: opts.media })), provider: p, model: m2 }; },
   });
 
   let err: unknown;

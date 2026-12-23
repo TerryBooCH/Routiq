@@ -33,3 +33,7 @@ Barlow (body/UI, tabular figures) + Barlow Condensed (headings, day numbers, tim
 
 ## Shape
 Radii tightened in @theme: lg 7px, xl 9px, 2xl 12px, 3xl 16px. Flat shadow (1px line + soft drop).
+
+## Discover
+- Rank badge = station number: ink ring, filled accent once kept; the map pins are the same badge.
+- Famous dots are accent, Buzz dots are sage, empty dots are rail. "Must-do" chip is ink on bg, "Trending" sage tint, "Classic" surface-2.

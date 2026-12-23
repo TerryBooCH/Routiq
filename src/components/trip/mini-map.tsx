@@ -9,7 +9,7 @@ import { cn } from "@/lib/client/api";
  * recoloured to Google's palette, red numbered pins for the day's places in order, a blue pin for the
  * hotel, small orange pins for food, and a dashed line showing the order of visits.
  */
-export type MapPin = { lat: number; lng: number; kind: "place" | "hotel" | "food"; label: string; sub?: string; n?: number; approx?: boolean; /** probably the wrong place: amber */ warn?: boolean };
+export type MapPin = { lat: number; lng: number; /** rank: a numbered ring (Discover), filled once kept */ kind: "place" | "hotel" | "food" | "rank"; on?: boolean; id?: string; label: string; sub?: string; n?: number; approx?: boolean; /** probably the wrong place: amber */ warn?: boolean };
 
 const STYLE_URL = process.env.NEXT_PUBLIC_MAP_STYLE || "https://tiles.openfreemap.org/styles/liberty";
 const WORKER_URL = "/vendor/maplibre-gl-worker.mjs";
@@ -66,6 +66,11 @@ function pinEl(p: MapPin): HTMLElement {
     el.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>`;
     return el;
   }
+  if (p.kind === "rank") {
+    el.style.cssText = `width:30px;height:30px;box-sizing:border-box;border-radius:50%;cursor:pointer;display:grid;place-items:center;border:3px solid ${p.on ? "#fff" : "#17203b"};background:${p.on ? "#2b44a8" : "#fff"};color:${p.on ? "#fff" : "#17203b"};box-shadow:0 1px 4px rgba(23,32,59,.45);font:700 16px/1 "Barlow Condensed",Barlow,sans-serif`;
+    el.textContent = p.n != null ? String(p.n) : "";
+    return el;
+  }
   const color = p.kind === "hotel" ? "#1a73e8" : p.warn ? "#f9ab00" : "#ea4335";
   const dark = p.kind === "hotel" ? "#1557b0" : p.warn ? "#c77c02" : "#b31412";
   const inner = p.kind === "hotel"
@@ -79,13 +84,16 @@ function pinEl(p: MapPin): HTMLElement {
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-export function MiniMap({ pins, className, interactive = true, route = true, onReady }: {
-  pins: MapPin[]; className?: string; interactive?: boolean; route?: boolean; onReady?: () => void;
+export function MiniMap({ pins, className, interactive = true, route = true, onReady, onPick }: {
+  pins: MapPin[]; className?: string; interactive?: boolean; route?: boolean; onReady?: () => void; onPick?: (id: string) => void;
 }) {
+  const pick = useRef(onPick); pick.current = onPick;
+  /** the positions the map was last framed on: keeping a place must not move the map under you */
+  const framed = useRef("");
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<MlMap | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const sig = useMemo(() => JSON.stringify(pins.map((p) => [p.lat.toFixed(5), p.lng.toFixed(5), p.kind, p.n, p.label, p.sub, p.warn])), [pins]);
+  const sig = useMemo(() => JSON.stringify(pins.map((p) => [p.lat.toFixed(5), p.lng.toFixed(5), p.kind, p.n, p.label, p.sub, p.warn, p.on])), [pins]);
 
   useEffect(() => {
     if (!box.current || !pins.length) return;
@@ -132,13 +140,19 @@ export function MiniMap({ pins, className, interactive = true, route = true, onR
 
         // pins: food under places
         for (const p of [...pins].sort((a, b) => (a.kind === "food" ? 0 : 1) - (b.kind === "food" ? 0 : 1))) {
-          const popup = new ml.Popup({ offset: p.kind === "food" ? 12 : [0, -34], closeButton: false, maxWidth: "240px" })
+          const popup = new ml.Popup({ offset: p.kind === "food" ? 12 : p.kind === "rank" ? 18 : [0, -34], closeButton: false, maxWidth: "240px" })
             .setHTML(`<div style="font:600 13px/1.3 system-ui,sans-serif">${esc(p.label)}</div>${p.sub ? `<div style="font:12px/1.35 system-ui,sans-serif;color:#5f6368;margin-top:2px">${esc(p.sub)}</div>` : ""}${p.warn ? `<div style="font:600 11px system-ui,sans-serif;color:#c77c02;margin-top:2px">Far from this day's other places: check it</div>` : p.approx ? `<div style="font:11px system-ui,sans-serif;color:#9aa0a6;margin-top:2px">Approximate position</div>` : ""}`);
-          markers.push(new ml.Marker({ element: pinEl(p), anchor: p.kind === "food" ? "center" : "bottom" }).setLngLat([p.lng, p.lat]).setPopup(popup).addTo(m));
+          const el = pinEl(p);
+          if (p.id) el.addEventListener("click", () => pick.current?.(p.id!));
+          markers.push(new ml.Marker({ element: el, anchor: p.kind === "food" || p.kind === "rank" ? "center" : "bottom" }).setLngLat([p.lng, p.lat]).setPopup(popup).addTo(m));
         }
 
-        // frame everything
-        if (pins.length === 1) m.jumpTo({ center: [pins[0].lng, pins[0].lat], zoom: 14 });
+        // frame everything (once per set of positions)
+        const spots = pins.map((p) => `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`).sort().join(";");
+        const already = framed.current === spots;
+        framed.current = spots;
+        if (already) { /* leave the view where you put it */ }
+        else if (pins.length === 1) m.jumpTo({ center: [pins[0].lng, pins[0].lat], zoom: 14 });
         else {
           const b = new ml.LngLatBounds();
           for (const p of pins) b.extend([p.lng, p.lat]);

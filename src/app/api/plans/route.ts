@@ -1,6 +1,6 @@
 import { body, route, z } from "@/lib/api";
 import { db } from "@/lib/db";
-import { daysSchema, extrasSchema, newDay } from "@/lib/itinerary";
+import { daysSchema, extrasSchema, newDay, parseDays } from "@/lib/itinerary";
 import { parsePrefs } from "@/lib/prefs";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +15,7 @@ export const GET = route(async ({ user }) => {
     id: p.id, title: p.title, updatedAt: p.updatedAt,
     startDate: p.startDate ? p.startDate.toISOString().slice(0, 10) : null,
     dayCount: Array.isArray(p.days) ? p.days.length : 0,
+    cities: [...new Set(parseDays(p.days).map((d) => d.city.trim()).filter(Boolean))],
   }));
 });
 

@@ -22,6 +22,13 @@ a **two-column table**, one row per day.
   - **To-do** – bookings and tasks with due dates, costs and links.
   - **Food & lists** – a list per city (food to try, shopping…), with tick boxes.
 - **Copy for Google Docs** pastes back as the same 2-column table; **Print / PDF** gives a clean table.
+- **Discover** – what everyone goes to in a city, ranked, with the proof beside each place. Sights, Food and Shops.
+  - **Famous** = how many travel guides name it + how often its Wikipedia article is read. **Buzz** = how many YouTube videos
+    from the past 12 months name it + video links you pasted. The app counts these itself; the AI only reads names out of the
+    guides and videos. A place no source names, or that isn't on the map, isn't shown.
+  - Keep or skip; kept places go onto a trip's days (near ones together) or into a `.kml` file for Google My Maps.
+  - **Paste a video link**: places named in a TikTok, YouTube or Instagram video (Instagram: caption or screenshot).
+  - **Compare countries**: each one's top 10 and the cities to see them from.
 - **Settings** – name, 12h/24h time, theme, default currency and travel mode, timing hints, password, export (JSON), delete account.
 
 The Google Docs importer (`src/lib/import.ts`) understands dates like `24 Dec Thu` (year from the weekday),
@@ -34,6 +41,18 @@ Earlier Routiq features (places database, maps, AI assistant, journal, expenses�
 ## Stack
 Next.js 16 (App Router) · React 19 · Tailwind v4 · Prisma 6 + PostgreSQL · email/password login (bcrypt, signed HttpOnly cookie).
 A trip is one `TripPlan` row; its days and extras (to-dos, lists, currency) are JSON validated with Zod (`src/lib/itinerary.ts`). User preferences live in `User.prefs`.
+
+## Discover's sources (all free, no card)
+| Source | Needs | Gives | Free limit |
+|---|---|---|---|
+| Wikivoyage, Wikipedia, OpenStreetMap | nothing | listings, article reads, photos, positions | fair use |
+| Tavily (web search) | key in Settings > Discover or `TAVILY_API_KEY` | travel guides | 1,000 searches a month |
+| YouTube Data API v3 | key in Settings > Discover or `YOUTUBE_API_KEY` | videos from the past year | 100 searches a day |
+| Your AI (Gemini / Claude) | key in Settings > AI | names and short descriptions; reading pasted videos | your plan |
+
+One tab of one city = one search of each. Answers are kept for 14 days (1 hour if a source didn't answer) in `PriceCache`;
+what you keep and skip is in `DiscoverPick`. Code: `src/server/discover/`, scoring in `src/lib/discover.ts`,
+tests in `tests/discover*.test.ts` (run against a pretend internet, `tests/fixtures/discover-world.ts`).
 
 ## Run locally
 ```bash
