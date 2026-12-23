@@ -20,7 +20,7 @@ import { parseArray } from "@/server/prices";
 import { cityListings, matchScore, pageUrl, type Listing } from "@/server/wikivoyage";
 import { cacheGet, cachePut } from "./cache";
 import { resolvePlace } from "./city";
-import { SourceError, findGuides, findVideos, wikiFacts, type GuideDoc, type VideoDoc, type WikiFact } from "./sources";
+import { SourceError, commonsPhotos, findGuides, findVideos, wikiFacts, type GuideDoc, type VideoDoc, type WikiFact } from "./sources";
 
 const DAYS = 14, PARTIAL_DAYS = 1 / 24, SHOWN = 20, MAX_KM = 60;
 
@@ -197,7 +197,7 @@ const flags = (ai: unknown) => { const k = sourceKeys(ai); return `${k.tavily ? 
 const NEED_TAVILY = "add a free Tavily key in Settings", NEED_YOUTUBE = "add a free YouTube key in Settings", NEED_AI = "add an AI key in Settings";
 const isPartial = (r: { sources: Ranking["sources"]; partial?: boolean }) => !!r.partial || Object.values(r.sources).some((x) => x.state === "failed");
 
-export const rankingKey = (city: CityRef, cat: Category, ai: unknown) => ["disc", "v1", city.key, cat, flags(ai)].join("|");
+export const rankingKey = (city: CityRef, cat: Category, ai: unknown) => ["disc", "v2", city.key, cat, flags(ai)].join("|");
 
 /** The ranking if it's remembered, else null. */
 export async function knownRanking(ai: unknown, city: CityRef, cat: Category): Promise<Ranking | null> {
@@ -262,6 +262,8 @@ export async function buildRanking(ai: unknown, city: CityRef, cat: Category): P
       key: c.key, name: c.name, local: c.local, blurb: c.blurb || firstSentence(c.listing?.content ?? ""), area: c.area, ...at[i]!, photo: photoOf(c, c.fact),
       guides: c.guides, videos: c.videos, videoCount: c.videoCount, videoShare: c.videoShare, wiki: c.fact ? { title: c.fact.title, url: c.fact.url, views: c.fact.views } : null,
     }] : [])).slice(0, SHOWN);
+    const bare = places.filter((p) => !p.photo), more = new Map(ranked.map((c) => [c.key, c.aliases]));
+    if (bare.length) (await commonsPhotos(bare.map((p) => ({ name: p.name, local: p.local, aliases: more.get(p.key) ?? [] })), city.name)).forEach((ph, i) => { bare[i].photo = ph; });
 
     const out: Ranking = {
       city, category: cat, places,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  addPlaces, buzzRaw, cityKey, dots, famousRaw, fmtAt, fmtCount, groupNearby, haystack, names, needles, orderStops, proofLine, roughDays, scorePlaces, tagFor, toKml, wikiScore,
+  addPlaces, buzzRaw, cityKey, dots, famousRaw, fmtAt, fmtCount, groupNearby, haystack, names, needles, orderStops, proofLine, roughDays, scorePlaces, tagFor, titleCase, toKml, wikiScore,
   type RankedPlace, type SourceState, type UserPick,
 } from "@/lib/discover";
 import { newActivity, newDay, newItem } from "@/lib/itinerary";
@@ -77,6 +77,30 @@ describe("the list", () => {
     expect(s.every((p) => p.buzz === null && p.tag !== "Trending")).toBe(true);
     expect(proofLine(s[0], { ...r.sources, videos: off })).toBe("10 of 10 guides");
   });
+});
+
+describe("your own balance", () => {
+  const r = { category: "sights" as const, sources: { guides: on(10), videos: on(40), wiki: on(1), ai: on(0) }, places: [
+    place("Old Shrine", { guides: guides(9), videos: videos(4), videoShare: 0.1 }), place("New Park", { guides: guides(1), videos: videos(30), videoShare: 0.75 }), place("Bridge", { guides: guides(6), videos: videos(20), videoShare: 0.5 }),
+  ] };
+  const order = (b: number) => scorePlaces(r, [], b).map((p) => p.name);
+  it("all Famous, all Buzz, and in between", () => {
+    expect(order(0)).toEqual(["Old Shrine", "Bridge", "New Park"]);
+    expect(order(100)).toEqual(["New Park", "Bridge", "Old Shrine"]);
+    expect(order(45)[0]).toBe("Bridge");
+  });
+  it("moves the order, never the scores", () => {
+    const dotsOf = (b: number) => Object.fromEntries(scorePlaces(r, [], b).map((p) => [p.name, [p.famous, p.buzz, p.tag]]));
+    expect(dotsOf(0)).toEqual(dotsOf(100));
+  });
+});
+
+describe("capitals", () => {
+  it("first letters of city and country names", () => {
+    expect(["nagoya", "ho chi minh city", "south korea", "isle of man", "the hague", "são paulo", "NYC", "nagoya, japan", "stratford-upon-avon", "côte d'ivoire", "大阪", "straße", ""].map(titleCase))
+      .toEqual(["Nagoya", "Ho Chi Minh City", "South Korea", "Isle of Man", "The Hague", "São Paulo", "NYC", "Nagoya, Japan", "Stratford-Upon-Avon", "Côte D'ivoire", "大阪", "Straße", ""]);
+  });
+  it("never changes the length, so the cursor can stay put", () => { for (const s of ["ßa ßb", "ŉa", "of the of", "  two  spaces "]) expect(titleCase(s)).toHaveLength(s.length); });
 });
 
 describe("countries", () => {

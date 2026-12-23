@@ -3,12 +3,13 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePrefs } from "@/components/prefs";
 import { ArrowRight, CalendarPlus, Check, Download, ExternalLink, Link2, Loader2, RefreshCw, Search, X } from "lucide-react";
 import { api, ApiError, cn } from "@/lib/client/api";
 import { mapsSearch } from "@/lib/itinerary";
-import { CATEGORIES, CATEGORY_LABEL, fmtAt, fmtCount, proofLine, scorePlaces, toKml, type Category, type CityRef, type PickState, type Ranking, type SavedLink, type Scored, type Tag, type UserPick } from "@/lib/discover";
+import { BALANCE, CATEGORIES, CATEGORY_LABEL, fmtAt, fmtCount, proofLine, scorePlaces, titleCase, toKml, type Category, type CityRef, type PickState, type Ranking, type SavedLink, type Scored, type Tag, type UserPick } from "@/lib/discover";
 import { btnPrimary, btnSecondary, inputCls } from "@/components/dialog";
-import { Dots, PlacePhoto, RankBadge, TagChip } from "./bits";
+import { Dots, PlaceInput, PlacePhoto, RankBadge, TagChip } from "./bits";
 import { LinkDialog } from "./link-dialog";
 import { TripDialog } from "./trip-dialog";
 
@@ -24,11 +25,11 @@ export const cityHref = (c: Pick<CityRef, "name" | "country">, cat?: Category) =
 export function DiscoverView({ saved }: { saved: SavedCity[] }) {
   const router = useRouter();
   const params = useSearchParams();
-  const city = params.get("city")?.trim() ?? "";
+  const city = titleCase(params.get("city")?.trim() ?? "");
   const catParam = params.get("cat") as Category | null;
   const cat: Category = catParam && CATEGORIES.includes(catParam) ? catParam : "sights";
   const [linkOpen, setLinkOpen] = useState(false);
-  const go = (q: string) => { if (q.trim()) router.push(`/discover?${new URLSearchParams({ city: q.trim() })}`); };
+  const go = (q: string) => { if (q.trim()) router.push(`/discover?${new URLSearchParams({ city: titleCase(q.trim()) })}`); };
 
   if (!city) {
     return (
@@ -70,7 +71,7 @@ function SearchBox({ onGo, big, autoFocus }: { onGo: (q: string) => void; big?: 
   return (
     <form role="search" className={cn("relative", big ? "w-full" : "w-full sm:w-60")} onSubmit={(e) => { e.preventDefault(); onGo(q); }}>
       <Search className={cn("pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted", big ? "size-5" : "size-4")} />
-      <input value={q} onChange={(e) => setQ(e.target.value)} autoFocus={autoFocus} enterKeyHint="search" placeholder={big ? "Osaka, Seoul, Japan…" : "Another city or country"} aria-label="City or country" className={cn(inputCls, "!outline-none", big ? "h-14 pl-11 pr-28 !text-lg" : "pl-10")} />
+      <PlaceInput value={q} onChange={setQ} autoFocus={autoFocus} enterKeyHint="search" placeholder={big ? "Osaka, Seoul, Japan…" : "Another city or country"} aria-label="City or country" className={cn(inputCls, "!outline-none", big ? "h-14 pl-11 pr-28 !text-lg" : "pl-10")} />
       {big && <button type="submit" disabled={!q.trim()} className={cn(btnPrimary, "absolute right-2 top-2")}>Search</button>}
     </form>
   );
@@ -78,6 +79,7 @@ function SearchBox({ onGo, big, autoFocus }: { onGo: (q: string) => void; big?: 
 
 function CityView({ q, cat, onGo }: { q: string; cat: Category; onGo: (q: string) => void }) {
   const router = useRouter();
+  const { prefs, setPrefs } = usePrefs();
   const [data, setData] = useState<Partial<Record<Category, Ranking>>>({});
   const [picks, setPicks] = useState<UserPick[]>([]);
   const [errs, setErrs] = useState<Partial<Record<Category, string>>>({});
@@ -104,7 +106,14 @@ function CityView({ q, cat, onGo }: { q: string; cat: Category; onGo: (q: string
 
   const ranking = data[cat];
   const city = ranking?.city ?? Object.values(data)[0]?.city ?? null;
-  const places = useMemo(() => (ranking ? scorePlaces(ranking, picks) : []), [ranking, picks]);
+  const balance = prefs.discoverBalance;
+  const places = useMemo(() => (ranking ? scorePlaces(ranking, picks, balance) : []), [ranking, picks, balance]);
+  const saving = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const setBalance = (n: number) => {
+    setPrefs({ ...prefs, discoverBalance: n });
+    if (saving.current) clearTimeout(saving.current);
+    saving.current = setTimeout(() => { api("/api/settings", { method: "PUT", body: { prefs: { discoverBalance: n } } }).catch(() => setToast("Couldn't save that. Check your connection.")); }, 500);
+  };
   const numbered = useMemo(() => places.map((p, i) => ({ p, n: i + 1 })), [places]);
   const shown = numbered.filter(({ p }) => filter === "All" || p.tag === (filter as Tag));
   const live = shown.filter(({ p }) => p.state !== "skip"), skipped = shown.filter(({ p }) => p.state === "skip");
@@ -175,6 +184,7 @@ function CityView({ q, cat, onGo }: { q: string; cat: Category; onGo: (q: string
           {ranking && places.length === 0 && <p className="p-8 text-center text-muted">Nothing found for {CATEGORY_LABEL[cat].toLowerCase()} in {title}. {ranking.sources.guides.state === "on" ? "It may be too small a place for the guides." : "Travel guides would help here: add the free key in Settings."}</p>}
           {ranking && places.length > 0 && (
             <>
+              <Balance value={balance} onChange={setBalance} buzz={ranking.sources.videos.state === "on" && ranking.sources.videos.total > 0} off={ranking.sources.videos.state === "off"} />
               <ol>
                 {live.map(({ p, n }, i) => (
                   <PlaceRow key={p.key} first={i === 0} last={i === live.length - 1 && !skipped.length} p={p} n={n} r={ranking} cat={cat} open={open === p.key} onToggle={() => setOpen(open === p.key ? null : p.key)} onKeep={() => void setState(p, p.state === "keep" ? "none" : "keep")} onSkip={() => void setState(p, "skip")} />
@@ -271,6 +281,24 @@ function Loading({ q }: { q: string }) {
 
 const LINK_NAME: Record<SavedLink["source"], string> = { tiktok: "TikTok", youtube: "YouTube", instagram: "Instagram", screenshot: "Screenshot", text: "Caption" };
 
+/** Your mix of the two scores. Moving it reorders the list and the map straight away, and is remembered for every city. */
+function Balance({ value, onChange, buzz, off }: { value: number; onChange: (n: number) => void; buzz: boolean; off: boolean }) {
+  const words = value === 0 ? "Only Famous" : value === 100 ? "Only Buzz" : value < 40 ? "Mostly Famous" : value > 60 ? "Mostly Buzz" : "Even mix";
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line bg-surface2/50 px-4 py-2.5 text-sm">
+      <label htmlFor="balance" className="font-semibold">Order by</label>
+      <div className={cn("flex min-w-[220px] flex-1 items-center gap-3 sm:max-w-[340px]", !buzz && "opacity-50")}>
+        <span className="font-semibold text-accent">Famous</span>
+        <input id="balance" type="range" min={0} max={100} step={5} value={value} disabled={!buzz} onChange={(e) => onChange(Number(e.target.value))} aria-valuetext={words} className="h-11 min-w-0 flex-1 cursor-pointer accent-accent disabled:cursor-not-allowed" />
+        <span className="font-semibold text-sage">Buzz</span>
+      </div>
+      {buzz
+        ? <span className="flex items-center gap-2 text-muted">{words}{value !== BALANCE && <button onClick={() => onChange(BALANCE)} className="font-semibold text-accent hover:underline">Reset</button>}</span>
+        : <span className="text-muted">{off ? <>Only Famous for now. Buzz needs the <Link href="/settings#discover" className="font-semibold text-accent hover:underline">free YouTube key</Link>.</> : "Only Famous this time: YouTube didn't answer."}</span>}
+    </div>
+  );
+}
+
 /** The rail the badges sit on: starts at the first badge, ends at the last. */
 function Rail({ first, last }: { first: boolean; last: boolean }) {
   if (first && last) return null;
@@ -321,6 +349,7 @@ function PlaceRow({ first, last, p, n, r, cat, open, onToggle, onKeep, onSkip }:
             <h3 className="font-sans text-[15px] font-bold">{p.area ? `In ${p.area}` : "Where it is"}</h3>
             {p.wiki && <p><Out href={p.wiki.url}>Wikipedia</Out><span className="block text-[13px] text-muted">Read {fmtCount(p.wiki.views)} times in the past month</span></p>}
             <p><Out href={mapsSearch(p.name, r.city.name)}>Open in Google Maps</Out></p>
+            {p.photo && <p><Out href={p.photo.page}>Photo source</Out></p>}
             {p.links.map((l) => <p key={l.url || l.title}>{l.url ? <Out href={l.url}>Your {LINK_NAME[l.source]} link</Out> : <span className="text-ink/80">From a {LINK_NAME[l.source].toLowerCase()} you added</span>}</p>)}
           </div>
         </div>

@@ -53,6 +53,11 @@ export async function world(input: string | URL | Request, init?: RequestInit): 
     if (q.get("list") === "allpages") return json({ query: { allpages: [] } });
     return json({ query: { pages: [{ title: "Osaka", revisions: [{ slots: { main: { content: SPOTS.filter((s) => s.voyage).map((s) => `* {{${s.cat} | name=${s.name} | alt=${s.local ?? ""} | lat=${s.lat} | long=${s.lng} | wikipedia=${s.views ? s.name : ""} | content=${s.blurb}. More about it.}}`).join("\n") } } }] }] } });
   }
+  if (u.host.includes("commons")) {
+    is("commons");
+    const name = (q.get("gsrsearch") ?? "").match(/"([^"]+)"/)?.[1] ?? "";
+    return json(name === "Takoyaki Wanaka" ? { query: { pages: [{ title: "File:Takoyaki Wanaka, Osaka.jpg", index: 1, imageinfo: [{ thumburl: `${process.env.FAKE_PHOTOS ?? "https://upload.wikimedia.org"}/photo/wanaka.jpg`, descriptionurl: "https://commons.wikimedia.org/wiki/File:Takoyaki_Wanaka,_Osaka.jpg", mime: "image/jpeg" }] }] } } : { batchcomplete: true });
+  }
   if (u.host.includes("wikipedia") || p === "/wikipedia") {
     is("wikipedia");
     // like the real one: reads for half of the pages now, the rest in a second part

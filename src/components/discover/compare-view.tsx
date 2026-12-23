@@ -4,9 +4,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Loader2, Plus, RefreshCw, X } from "lucide-react";
 import { api, ApiError, cn } from "@/lib/client/api";
-import type { CountryRanking } from "@/lib/discover";
+import { titleCase, type CountryRanking } from "@/lib/discover";
 import { btnPrimary, btnSecondary, inputCls } from "@/components/dialog";
-import { PlacePhoto, TagChip } from "./bits";
+import { PlaceInput, PlacePhoto, TagChip } from "./bits";
 
 const MAX = 4;
 
@@ -14,10 +14,10 @@ const MAX = 4;
 export function CompareView() {
   const router = useRouter();
   const params = useSearchParams();
-  const list = useMemo(() => [...new Map((params.get("c") ?? "").split(",").map((s) => s.trim()).filter(Boolean).map((s) => [s.toLowerCase(), s])).values()].slice(0, MAX), [params]);
+  const list = useMemo(() => [...new Map((params.get("c") ?? "").split(",").map((s) => titleCase(s.trim())).filter(Boolean).map((s) => [s.toLowerCase(), s])).values()].slice(0, MAX), [params]);
   const [q, setQ] = useState("");
   const set = (xs: string[]) => router.replace(`/discover/compare${xs.length ? `?${new URLSearchParams({ c: xs.join(",") })}` : ""}`, { scroll: false });
-  const add = () => { const x = q.replace(/,/g, " ").trim(); if (x && list.length < MAX) { set([...list, x]); setQ(""); } };
+  const add = () => { const x = titleCase(q.replace(/,/g, " ").trim()); if (x && list.length < MAX) { set([...list, x]); setQ(""); } };
 
   return (
     <div className="page-enter mx-auto max-w-[1240px] space-y-6 px-4 pb-12 pt-6 sm:px-8 sm:pt-8">
@@ -29,7 +29,7 @@ export function CompareView() {
         </div>
         {list.length < MAX && (
           <form className="flex w-full gap-2 sm:w-auto" onSubmit={(e) => { e.preventDefault(); add(); }}>
-            <input value={q} onChange={(e) => setQ(e.target.value)} autoFocus={!list.length} placeholder={list.length ? "Another country" : "Japan"} aria-label="Country" className={cn(inputCls, "sm:w-56")} />
+            <PlaceInput value={q} onChange={setQ} autoFocus={!list.length} placeholder={list.length ? "Another country" : "Japan"} aria-label="Country" className={cn(inputCls, "sm:w-56")} />
             <button type="submit" disabled={!q.trim()} className={cn(btnPrimary, "h-11 shrink-0")}><Plus className="size-4" />Add</button>
           </form>
         )}

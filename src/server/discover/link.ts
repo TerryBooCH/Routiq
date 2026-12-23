@@ -14,7 +14,7 @@ import { geocode } from "@/server/geo";
 import { parseArray } from "@/server/prices";
 import { matchScore } from "@/server/wikivoyage";
 import { resolvePlace } from "./city";
-import { SourceError, videosById, wikiFacts } from "./sources";
+import { SourceError, commonsPhotos, videosById, wikiFacts } from "./sources";
 
 export type LinkPlace = { key: string; name: string; category: Category; blurb: string; area: string; lat: number; lng: number; where: string; city: CityRef; photo: RankedPlace["photo"] };
 export type LinkResult = { link: SavedLink; places: LinkPlace[]; /** named, but not found on the map */ notFound: string[]; /** talked about without a name ("this hidden ramen spot") */ unnamed: string[] };
@@ -145,6 +145,10 @@ export async function readLink(ai: unknown, input: { url?: string; text?: string
     if (!pt || !city || distanceKm(pt, city) > 80) { notFound.push(n.name); return; }
     places.push({ key: placeKey(n.name), name: n.name, category: n.category, blurb: n.blurb, area: n.area, lat: pt.lat, lng: pt.lng, where: ("label" in pt && pt.label) || [n.area, city.name].filter(Boolean).join(", "), city: { ...city, key: cityKey(city.name, city.cc) }, photo: near?.photo ? { url: near.photo, page: near.url } : null });
   });
+  for (const c of new Set(places.map((p) => p.city.name))) {
+    const bare = places.filter((p) => !p.photo && p.city.name === c);
+    if (bare.length) (await commonsPhotos(bare.map((p) => ({ name: p.name, local: "", aliases: [] })), c, 5_000)).forEach((ph, i) => { bare[i].photo = ph; });
+  }
   log("info", "discover link read", { source: link.source, named: got.named.length, places: places.length, unnamed: got.unnamed.length });
   return { link, places, notFound, unnamed: got.unnamed };
 }

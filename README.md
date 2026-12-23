@@ -26,6 +26,7 @@ a **two-column table**, one row per day.
   - **Famous** = how many travel guides name it + how often its Wikipedia article is read. **Buzz** = how many YouTube videos
     from the past 12 months name it + video links you pasted. The app counts these itself; the AI only reads names out of the
     guides and videos. A place no source names, or that isn't on the map, isn't shown.
+  - **Order by** slider: your own mix of Famous and Buzz, remembered for every city.
   - Keep or skip; kept places go onto a trip's days (near ones together) or into a `.kml` file for Google My Maps.
   - **Paste a video link**: places named in a TikTok, YouTube or Instagram video (Instagram: caption or screenshot).
   - **Compare countries**: each one's top 10 and the cities to see them from.
@@ -45,7 +46,7 @@ A trip is one `TripPlan` row; its days and extras (to-dos, lists, currency) are 
 ## Discover's sources (all free, no card)
 | Source | Needs | Gives | Free limit |
 |---|---|---|---|
-| Wikivoyage, Wikipedia, OpenStreetMap | nothing | listings, article reads, photos, positions | fair use |
+| Wikivoyage, Wikipedia, Wikimedia Commons, OpenStreetMap | nothing | listings, article reads, photos, positions | fair use |
 | Tavily (web search) | key in Settings > Discover or `TAVILY_API_KEY` | travel guides | 1,000 searches a month |
 | YouTube Data API v3 | key in Settings > Discover or `YOUTUBE_API_KEY` | videos from the past year | 100 searches a day |
 | Your AI (Gemini / Claude) | key in Settings > AI | names and short descriptions; reading pasted videos | your plan |

@@ -27,7 +27,7 @@ afterEach(() => { vi.unstubAllGlobals(); store.clear(); picks.length = 0; down.c
 
 const { pickPlace, resolvePlace } = await import("@/server/discover/city");
 const { buildRanking, countryRanking, guideDigest, knownRanking } = await import("@/server/discover/rank");
-const { parseChapters } = await import("@/server/discover/sources");
+const { parseChapters, pickPhoto } = await import("@/server/discover/sources");
 const { parseLink, readLink } = await import("@/server/discover/link");
 const { pickedCities, savePicks } = await import("@/server/discover/picks");
 const { scorePlaces } = await import("@/lib/discover");
@@ -59,6 +59,19 @@ describe("reading sources", () => {
   it("keeps a guide's headings, or its text when it has none", () => {
     expect(guideDigest("# Top\n## 1. [Osaka Castle](https://x)\nlong\n**Dotonbori**\n2. Shinsekai\n### Umeda\n")).toBe("Top | 1. Osaka Castle | Dotonbori | 2. Shinsekai | Umeda");
     expect(guideDigest("Just prose about Osaka Castle.")).toContain("Osaka Castle");
+  });
+});
+
+describe("photos for places without an article", () => {
+  const f = (title: string, index: number, mime = "image/jpeg") => ({ title: `File:${title}`, index, imageinfo: [{ thumburl: `https://t/${index}`, descriptionurl: `https://p/${index}`, mime }] });
+  const who = (name: string) => ({ name, local: "", aliases: [] });
+  it("takes a photo only when its file name says it's that place", () => {
+    expect(pickPhoto([f("Osaka street food.jpg", 1), f("Takoyaki_Wanaka_Sennichimae.jpg", 2)], who("Takoyaki Wanaka"), "Osaka")).toEqual({ url: "https://t/2", page: "https://p/2" });
+    expect(pickPhoto([f("Takoyaki Wanaka logo.png", 1, "image/png"), f("Takoyaki Wanaka.pdf", 2, "application/pdf")], who("Takoyaki Wanaka"), "Osaka")).toBeNull();
+  });
+  it("a one-word name also needs the city", () => {
+    expect(pickPhoto([f("Mizuno Katsunari statue.jpg", 1)], who("Mizuno"), "Osaka")).toBeNull();
+    expect(pickPhoto([f("Mizuno okonomiyaki, Osaka.jpg", 1)], who("Mizuno"), "Osaka")).not.toBeNull();
   });
 });
 
@@ -100,6 +113,7 @@ describe("a city's ranking", () => {
     const r = await buildRanking(ai, city, "food");
     expect(r.sources.videos).toMatchObject({ state: "failed" });
     expect(r.places.map((p) => p.name)).toContain("Mizuno");
+    expect(r.places.find((p) => p.name === "Takoyaki Wanaka")?.photo?.page).toContain("commons.wikimedia.org"); // no article: from Commons
     const kept = [...store.values()].find((x) => x.key.startsWith("disc|"))!;
     expect(await knownRanking(ai, city, "food")).not.toBeNull();
     kept.updatedAt = new Date(Date.now() - 2 * 3600_000);

@@ -4,11 +4,12 @@
  *   YouTube     videos from the past 12 months (own key, 100 searches a day, no card)
  *   Wikipedia   how often a place's article is read, its position and photo (no key)
  */
-import type { Guide, Video } from "@/lib/discover";
+import { haystack, names, needles, normName, type Guide, type Video } from "@/lib/discover";
 
 const UA = "Routiq/1.0 (personal trip planner; https://github.com/TerryBooCH/Routiq)";
 const TAVILY = () => process.env.TAVILY_API || "https://api.tavily.com";
 const YOUTUBE = () => process.env.YOUTUBE_API || "https://www.googleapis.com";
+const COMMONS = () => process.env.COMMONS_API || "https://commons.wikimedia.org/w/api.php";
 const WIKIPEDIA = () => process.env.WIKIPEDIA_API || "https://en.wikipedia.org/w/api.php";
 
 /** A source that didn't answer, with a reason worth showing. */
@@ -170,5 +171,46 @@ export async function wikiFacts(titles: string[]): Promise<Map<string, WikiFact>
       });
     }
   }
+  return out;
+}
+
+/* ------------------------- Wikimedia Commons ------------------------- */
+
+export type CommonsFile = { title: string; index?: number; imageinfo?: { thumburl?: string; url?: string; descriptionurl?: string; mime?: string }[] };
+
+/**
+ * The first photo whose file name says it's this place. A one-word name ("Mizuno") is also a surname or a brand,
+ * so then the file name has to name the city too.
+ */
+export function pickPhoto(files: CommonsFile[], place: { name: string; local: string; aliases: string[] }, city: string): { url: string; page: string } | null {
+  const own = needles([place.name, place.local, ...place.aliases], [city]), inCity = needles([city]);
+  const plain = normName(place.name).split(" ").length < 2;
+  for (const f of [...files].sort((a, b) => (a.index ?? 0) - (b.index ?? 0))) {
+    const i = f.imageinfo?.[0], h = haystack(f.title.replace(/^File:/i, "").replace(/\.\w+$/, "").replace(/_/g, " "));
+    if (!i?.thumburl || !i.descriptionurl || !/^image\/(jpeg|png|webp)$/.test(i.mime ?? "") || !names(h, own) || (plain && !names(h, inCity))) continue;
+    if (/\b(logo|map|menu|icon|diagram|plan)\b/i.test(f.title)) continue;
+    return { url: i.thumburl, page: i.descriptionurl };
+  }
+  return null;
+}
+
+/** Photos for places Wikipedia has none of: mostly restaurants and shops. Index-aligned; null = none found (or no time left). */
+export async function commonsPhotos(places: { name: string; local: string; aliases: string[] }[], city: string, deadlineMs = 9_000): Promise<({ url: string; page: string } | null)[]> {
+  const out: ({ url: string; page: string } | null)[] = places.map(() => null);
+  const until = Date.now() + deadlineMs;
+  let next = 0;
+  const worker = async () => {
+    while (next < places.length && Date.now() < until) {
+      const i = next++, p = places[i];
+      try {
+        const u = new URL(COMMONS());
+        const params = { action: "query", format: "json", formatversion: "2", origin: "*", generator: "search", gsrnamespace: "6", gsrlimit: "8", gsrsearch: `"${p.name.replace(/"/g, "")}" ${city} filetype:bitmap`, prop: "imageinfo", iiprop: "url|mime", iiurlwidth: "480" };
+        for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+        const r = await fetch(u.toString(), { headers: { "user-agent": UA, "api-user-agent": UA }, signal: AbortSignal.timeout(6_000) });
+        if (r.ok) out[i] = pickPhoto(((await r.json()) as { query?: { pages?: CommonsFile[] } }).query?.pages ?? [], p, city);
+      } catch { /* a missing photo is no reason to fail the ranking */ }
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
   return out;
 }

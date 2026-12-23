@@ -57,6 +57,13 @@ export const normName = (s: string) => s.toLowerCase().normalize("NFKD").replace
 export const placeKey = (s: string) => normName(s).replace(/\s+/g, "-").slice(0, 120);
 export const cityKey = (name: string, cc: string) => `${placeKey(name)}|${cc.toLowerCase()}`;
 
+/** "nagoya" → "Nagoya", "ho chi minh city" → "Ho Chi Minh City", "isle of man" → "Isle of Man". Capitals you typed stay. Same length as before. */
+export const titleCase = (s: string) => s.replace(/[\p{L}\p{M}\p{N}'’.]+/gu, (w, at: number) =>
+  at > 0 && /^(of|and|the)$/i.test(w) ? w.toLowerCase() : w.charAt(0).toLocaleUpperCase("en").length === 1 ? w.charAt(0).toLocaleUpperCase("en") + w.slice(1) : w);
+
+/** How much Buzz counts in the order, 0..100 (the rest is Famous). */
+export const BALANCE = 45;
+
 /** Words that are never a place's name on their own (an alias like "Castle" would match every guide). */
 const GENERIC = new Set("airport aquarium arcade area bar bay beach bridge cafe canal castle cathedral center centre church city downtown eatery food garden gardens hill hotel island lake mall market monument mosque mountain museum neighborhood neighbourhood night market old town palace park pier plaza ramen restaurant river sea shop shopping shrine square station street sushi temple the theater theatre tower town village viewpoint zoo zoological".split(" "));
 for (const w of ["night market", "old town", "food market", "city center", "city centre", "shopping street"]) GENERIC.add(w);
@@ -124,7 +131,7 @@ export function tagFor(famous: number, buzz: number | null): Tag {
 }
 
 /** The list as shown: scores, your links added in, your keep / skip, best first. */
-export function scorePlaces(r: { places: RankedPlace[]; category: Category; sources: Ranking["sources"] }, picks: UserPick[] = []): Scored[] {
+export function scorePlaces(r: { places: RankedPlace[]; category: Category; sources: Ranking["sources"] }, picks: UserPick[] = [], balance = BALANCE): Scored[] {
   const byKey = new Map(picks.filter((p) => p.category === r.category).map((p) => [p.placeKey, p]));
   const places = [...r.places];
   // places you found in a video that the guides and videos here don't have
@@ -133,6 +140,7 @@ export function scorePlaces(r: { places: RankedPlace[]; category: Category; sour
       places.push({ key: p.placeKey, name: p.name, local: "", blurb: p.blurb, area: p.area, lat: p.lat, lng: p.lng, photo: p.photo, guides: [], videos: [], videoCount: 0, videoShare: 0, wiki: null });
     }
   }
+  const wb = Math.min(100, Math.max(0, balance)) / 100;
   const gT = r.sources.guides.total, vT = r.sources.videos.total;
   const hasBuzz = r.sources.videos.state === "on" && vT > 0;
   const raws = places.map((p) => {
@@ -143,8 +151,8 @@ export function scorePlaces(r: { places: RankedPlace[]; category: Category; sour
   return raws.map(({ p, links, f, b }) => {
     const famous = dots(f, topF), buzz = b == null ? null : dots(b, topB);
     const rf = topF ? f / topF : 0, rb = topB && b != null ? b / topB : 0;
-    return { ...p, famous, buzz, links, state: byKey.get(p.key)?.state ?? "none" as PickState, tag: tagFor(famous, hasBuzz || links.length ? buzz : null), score: hasBuzz ? 0.55 * rf + 0.45 * rb : rf + 0.2 * rb };
-  }).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+    return { ...p, famous, buzz, links, state: byKey.get(p.key)?.state ?? "none" as PickState, tag: tagFor(famous, hasBuzz || links.length ? buzz : null), score: hasBuzz ? (1 - wb) * rf + wb * rb : rf + 0.2 * rb };
+  }).sort((a, b) => b.score - a.score || b.famous - a.famous || a.name.localeCompare(b.name));
 }
 
 /** "10 of 11 guides, 31 of 48 videos": only the sources that were looked at. */

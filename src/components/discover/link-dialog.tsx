@@ -33,7 +33,8 @@ export function LinkDialog({ open, onClose, city, onSaved }: { open: boolean; on
   const [on, setOn] = useState<Set<string>>(new Set());
   const file = useRef<HTMLInputElement>(null);
   useEffect(() => { if (open) { setUrl(""); setText(""); setShots([]); setMore(false); setErr(null); setRes(null); setBusy(null); } }, [open]);
-  const insta = /instagram\.com/i.test(url);
+  const insta = /instagram\.com/i.test(url), tiktok = /tiktok\.com/i.test(url);
+  const back = (withShot: boolean) => { setRes(null); setErr(null); if (withShot) { setMore(true); requestAnimationFrame(() => file.current?.click()); } };
 
   const read = async () => {
     setBusy("read"); setErr(null);
@@ -67,14 +68,15 @@ export function LinkDialog({ open, onClose, city, onSaved }: { open: boolean; on
   return (
     <Dialog open={open} onClose={() => { if (busy !== "save") onClose(); }} title={res ? "Places in this video" : "Add from a video"}
       footer={res
-        ? <><button onClick={() => { setRes(null); setErr(null); }} className={btnGhost}>Back</button><button onClick={() => void save()} disabled={!on.size || !!busy} className={btnPrimary}>{busy === "save" && <Loader2 className="size-4 animate-spin" />}Keep {on.size} place{on.size === 1 ? "" : "s"}</button></>
+        ? <><button onClick={() => back(false)} className={btnGhost}>Back</button><button onClick={() => void save()} disabled={!on.size || !!busy} className={btnPrimary}>{busy === "save" && <Loader2 className="size-4 animate-spin" />}Keep {on.size} place{on.size === 1 ? "" : "s"}</button></>
         : <button form="link-form" type="submit" disabled={!!busy || !(url.trim() || text.trim() || shots.length)} className={btnPrimary}>{busy === "read" && <Loader2 className="size-4 animate-spin" />}{busy === "read" ? "Reading the video…" : "Find the places"}</button>}>
       {!res ? (
         <form id="link-form" className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (!busy) void read(); }}>
           <label className="block space-y-1.5"><span className={labelCls}>Video link</span>
             <input data-autofocus value={url} onChange={(e) => setUrl(e.target.value)} inputMode="url" autoComplete="off" placeholder="TikTok, YouTube or Instagram" className={cn(inputCls, "!outline-none")} /></label>
           {insta && <p className="text-sm text-ink/80">Instagram doesn't share captions, so also paste the caption or add a screenshot.</p>}
-          {more || insta ? (
+          {tiktok && <p className="text-sm text-ink/80">This reads the TikTok's caption. If the place names are only shown on screen, add a screenshot of them too.</p>}
+          {more || insta || tiktok ? (
             <>
               <label className="block space-y-1.5"><span className={labelCls}>Caption</span><textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} maxLength={8000} placeholder="Paste the caption, or any text with place names" className={cn(inputCls, "h-auto py-2.5")} /></label>
               <div className="space-y-2">
@@ -103,7 +105,12 @@ export function LinkDialog({ open, onClose, city, onSaved }: { open: boolean; on
                 </li>
               ))}
             </ul>
-          ) : <p>No places with a name in this one. {res.link.source === "screenshot" || res.link.source === "text" ? "" : "If the names are only shown on screen, go back and add a screenshot."}</p>}
+          ) : (
+            <div className="space-y-3">
+              <p>{res.link.source === "screenshot" ? "No place names could be read. Try a screenshot where the name is bigger or clearer." : "The caption doesn't name any places. If the names are shown on screen, add a screenshot of them."}</p>
+              <button onClick={() => back(true)} className={btnSecondary}><ImagePlus className="size-4" />Add a screenshot</button>
+            </div>
+          )}
           {res.notFound.length > 0 && <p className="text-sm text-ink/80">Named, but not found on the map: {res.notFound.join(", ")}.</p>}
           {res.unnamed.length > 0 && <p className="text-sm text-ink/80">Shown without a name: {res.unnamed.join(", ")}. A screenshot of the sign can help.</p>}
           {err && <p role="alert" className="text-sm text-bad">{err}</p>}

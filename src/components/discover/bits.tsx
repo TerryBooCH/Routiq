@@ -1,8 +1,8 @@
 "use client";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Landmark, ShoppingBag, UtensilsCrossed } from "lucide-react";
 import { cn } from "@/lib/client/api";
-import type { Category, RankedPlace, Tag } from "@/lib/discover";
+import { titleCase, type Category, type RankedPlace, type Tag } from "@/lib/discover";
 
 /** Five dots: how famous, or how much buzz. null = not known (the source is off). */
 export function Dots({ label, n, tone }: { label: string; n: number | null; tone: "accent" | "sage" }) {
@@ -39,4 +39,24 @@ export function PlacePhoto({ photo, category, name, className }: { photo: Ranked
 /** Station-number badge: the place's rank, filled once it's kept. The map uses the same one. */
 export function RankBadge({ n, on, className }: { n: number; on: boolean; className?: string }) {
   return <span className={cn("grid size-[42px] shrink-0 place-items-center rounded-full border-4 font-display text-xl font-bold leading-none", on ? "border-accent bg-accent text-accentink" : "border-ink bg-surface text-ink", className)}>{n}</span>;
+}
+
+/** A box for a city or country: first letters turn into capitals as you type, and the cursor stays where it was. */
+export function PlaceInput({ value, onChange, ...rest }: { value: string; onChange: (v: string) => void } & Omit<React.ComponentProps<"input">, "value" | "onChange">) {
+  const ref = useRef<HTMLInputElement>(null);
+  const caret = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (caret.current != null && document.activeElement === ref.current) ref.current?.setSelectionRange(caret.current, caret.current);
+    caret.current = null;
+  });
+  return (
+    <input {...rest} ref={ref} value={value} autoCapitalize="words" autoComplete="off" spellCheck={false}
+      onChange={(e) => {
+        // while a Japanese / Chinese / Korean keyboard is still composing, leave the text alone
+        if ((e.nativeEvent as InputEvent).isComposing) { onChange(e.target.value); return; }
+        const v = titleCase(e.target.value);
+        if (v !== e.target.value) caret.current = e.target.selectionStart;
+        onChange(v);
+      }} />
+  );
 }
